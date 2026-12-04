@@ -1,3 +1,6 @@
+# www → apex (stops Meta's crawler redirect loop)
+https://www.edaverse.app/* https://edaverse.app/:splat 301
+
 # Cloudflare Pages: keep the Clerk callback working with a real top-level 404 page.
 /sso-callback /auth-callback.html 200
 /sso-callback/ /auth-callback.html 200

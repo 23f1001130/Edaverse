@@ -3,5 +3,7 @@ Disallow: /
 
 User-agent: *
 Allow: /
+Disallow: /.env
+Disallow: /.git/
 
 Sitemap: https://edaverse.app/sitemap.xml

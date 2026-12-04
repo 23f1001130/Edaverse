@@ -1,3 +1,14 @@
+# Cache static assets (Vite hashes filenames, so long TTL is safe)
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable
+
+# Cache images
+/og-image.png
+  Cache-Control: public, max-age=604800
+/favicon.svg
+  Cache-Control: public, max-age=604800
+
+# Auth pages: no indexing
 /sso-callback
   X-Robots-Tag: noindex, nofollow
 /sso-callback/*
