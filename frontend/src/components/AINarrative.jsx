@@ -9,7 +9,7 @@ const PROVIDERS = [
   { id:'local', name:'Local (Ollama)', needsKey:false, hint:'Private — runs on your machine',
     models:['llama3.2:3b','llama3.2:1b','llama3.1:8b','llama3.3:70b','mistral:7b','gemma2:9b','qwen2.5:7b','deepseek-r1:7b','phi4:14b'] },
   { id:'groq', name:'Groq', needsKey:true, hint:'Fast & free tier · your key',
-    models:['llama-3.3-70b-versatile','llama-3.1-8b-instant','mixtral-8x7b-32768','gemma2-9b-it'] },
+    models:['openai/gpt-oss-120b','openai/gpt-oss-20b','qwen/qwen3.8-27b'] },
   { id:'openai', name:'OpenAI', needsKey:true, hint:'Your key',
     models:['gpt-4o-mini','gpt-4o','gpt-4.1-mini','gpt-4.1'] },
   { id:'anthropic', name:'Anthropic', needsKey:true, hint:'Your key',

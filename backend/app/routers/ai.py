@@ -13,7 +13,7 @@ from app.services.eda import _load_df as _load_eda_df
 from app.services.ai_dataframe_exec import execute_pandas_code, is_dataframe_question
 from app.services.limiter import limiter
 from app.services.auth import get_request_user_id
-from app.services.hosted_ai import HOSTED, hosted_status, consume_hosted_call, resolve_provider
+from app.services.hosted_ai import HOSTED, hosted_status, consume_hosted_call, refund_hosted_call, resolve_provider
 
 router = APIRouter()
 
@@ -500,6 +500,8 @@ async def generate_dataset_insight(request: Request, dataset_id: str, req: Insig
         save_insight(dataset_id, out, model, req.provider, data_hash)
         return {"insight": out, "model": model}
     except Exception as e:
+        if req.provider == HOSTED:
+            refund_hosted_call(request)
         raise HTTPException(status_code=502, detail=humanize_error(e, _error_label(req.provider)))
 
 
@@ -558,6 +560,8 @@ async def chat_with_dataset(request: Request, dataset_id: str, req: ChatRequest)
             async for token in stream_ai(messages, provider, model, api_key):
                 yield f"data: {json.dumps({'token': token})}\n\n"
         except Exception as e:
+            if req.provider == HOSTED:
+                refund_hosted_call(request)
             msg = humanize_error(e, _error_label(req.provider))
             yield f"data: {json.dumps({'error': msg})}\n\n"
         yield "data: [DONE]\n\n"

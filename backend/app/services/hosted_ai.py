@@ -98,6 +98,14 @@ def consume_hosted_call(request: Request) -> None:
         _usage[ident] = used + 1
 
 
+def refund_hosted_call(request: Request) -> None:
+    """Give a request back when the provider failed, so errors don't eat the quota."""
+    ident, _ = _identity(request)
+    with _lock:
+        if _usage.get(ident, 0) > 0:
+            _usage[ident] -= 1
+
+
 def resolve_provider(provider: str, model: str | None, api_key: str | None) -> tuple[str, str | None, str | None]:
     """Map the "hosted" pseudo-provider to the real provider, model and key.
 

@@ -13,7 +13,7 @@ const json = body => Promise.resolve({ ok: true, status: 200, json: () => Promis
 function mockStatus(status) {
   apiFetch.mockImplementation((url, opts) => {
     if (url.endsWith('/api/ai/status')) return json(status)
-    if (url.endsWith('/insight')) return json({ insight: 'All good.', model: 'llama-3.3-70b-versatile', _body: opts.body })
+    if (url.endsWith('/insight')) return json({ insight: 'All good.', model: 'openai/gpt-oss-120b', _body: opts.body })
     throw new Error(`unexpected ${url}`)
   })
 }
@@ -24,7 +24,7 @@ describe('AINarrative providers', () => {
   beforeEach(() => { apiFetch.mockReset() })
 
   it('defaults to free hosted AI and hides the unreachable local Ollama option', async () => {
-    mockStatus({ running: false, hosted: { available: true, model: 'llama-3.3-70b-versatile', daily_limit: 15, remaining: 15 } })
+    mockStatus({ running: false, hosted: { available: true, model: 'openai/gpt-oss-120b', daily_limit: 15, remaining: 15 } })
     renderPanel()
     const hosted = await screen.findByRole('button', { name: 'edaverse AI' })
     expect(hosted.className).toContain('active')

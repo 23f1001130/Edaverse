@@ -2,7 +2,10 @@
 import json
 import re
 import httpx
+import logging
 from typing import AsyncGenerator
+
+logger = logging.getLogger(__name__)
 
 OLLAMA_BASE = "http://localhost:11434"
 
@@ -33,7 +36,9 @@ async def stream_openai(messages: list, model: str, api_key: str, base_url: str)
         async with client.stream("POST", f"{base_url}/chat/completions", headers=headers, json=payload) as r:
             if r.status_code != 200:
                 body = await r.aread()
-                raise ValueError(f"Provider error {r.status_code}: {body.decode()[:200]}")
+                # Logged without headers, so the API key never reaches the logs.
+                logger.warning("AI provider %s returned %s for model %s: %s", base_url, r.status_code, model, body.decode(errors="replace")[:300])
+                raise ValueError(f"Provider error {r.status_code}: {body.decode(errors='replace')[:200]}")
             async for line in r.aiter_lines():
                 if not line.startswith("data: "):
                     continue
@@ -95,7 +100,8 @@ async def stream_anthropic(messages: list, model: str, api_key: str) -> AsyncGen
 # Default models per provider
 DEFAULT_MODELS = {
     "openai": "gpt-4o-mini",
-    "groq": "llama-3.3-70b-versatile",
+    # llama-3.3-70b-versatile was retired by Groq on 2026-08-16.
+    "groq": "openai/gpt-oss-120b",
     # Cheap cloud default. Sonnet/Opus remain selectable from the UI for opt-in escalation.
     "anthropic": "claude-haiku-4-5",
 }
@@ -130,6 +136,10 @@ def humanize_error(err: Exception, provider: str) -> str:
                 return f"{provider} rate limit reached. Please try again later."
             if code == 400:
                 return f"{provider} request was invalid. Check the model name and parameters."
+            if code == 404:
+                return f"{provider} no longer offers this model. Pick another model."
+            if code == 413:
+                return f"This dataset summary is too large for {provider}'s current plan limits. Try again with fewer columns."
             if code >= 500:
                 return f"{provider} is currently unavailable (error {code})."
         return f"{provider} API error. Please try again."
