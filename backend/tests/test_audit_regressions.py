@@ -39,6 +39,12 @@ def client(tmp_path, monkeypatch):
     monkeypatch.setattr(cleaning, "delete_dataset_artifact", lambda *a, **k: None, raising=False)
     monkeypatch.setattr(features, "upload_dataset_artifact", lambda *a, **k: None)
     monkeypatch.setenv("APP_ENV", "test")
+    # The production image sets AUTH_TRUST_UNVERIFIED_JWT=false; these tests use
+    # unsigned tokens to stand in for two different signed-in users.
+    monkeypatch.setenv("AUTH_TRUST_UNVERIFIED_JWT", "true")
+    monkeypatch.setenv("TRUST_PROXY_AUTH_HEADERS", "false")
+    for var in ("CLERK_ISSUER_URL", "CLERK_ISSUER", "CLERK_JWKS_URL"):
+        monkeypatch.delenv(var, raising=False)
     monkeypatch.delenv("ADMIN_API_TOKEN", raising=False)
     monkeypatch.setattr(limiter, "enabled", False)
     return TestClient(app)
