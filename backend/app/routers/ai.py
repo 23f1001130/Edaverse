@@ -288,9 +288,12 @@ def _deterministic_answer(dataset: dict, question: str) -> str | None:
         direction = "right" if top['skewness'] > 0 else "left"
         return f"The most skewed column is '{top['name']}' with skewness {top['skewness']} ({direction}-skewed)."
 
-    if re.search(r"\b(group by|by|breakdown|compare)\b", q) and re.search(
-        r"\b(mean|average|median|sum|total|count|top|highest|lowest|correlation|relationship)\b", q
-    ):
+    # Questions that relate two columns or ask for a derived measure need the
+    # dataframe tool or the model; single-column lookups below would answer
+    # them wrongly (e.g. "churn rate by contract type" matched "type").
+    if re.search(r"\b(group by|groupby|by|per|for each|across|versus|vs|compare|comparison|breakdown|split)\b", q):
+        return None
+    if re.search(r"\b(rate|ratio|percentage|percent|share|proportion|distribution|correlat\w*|relationship|trend|predict\w*|impact|affect\w*)\b", q):
         return None
 
     col = _find_column(schema, question)
@@ -298,7 +301,7 @@ def _deterministic_answer(dataset: dict, question: str) -> str | None:
         return None
     col_name = col.get("name", "")
 
-    if re.search(r"\b(dtype|data type|type)\b", q):
+    if re.search(r"\b(dtype|data type|column type|what type|which type|type of|typed)\b", q):
         return f"{col_name} is typed as {col.get('type', 'unknown')}."
     if re.search(r"\b(null|missing|nan|na)\b", q):
         pct = col.get("null_pct", 0)

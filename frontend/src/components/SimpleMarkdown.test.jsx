@@ -12,6 +12,13 @@ describe('SimpleMarkdown', () => {
     expect(container.textContent).not.toContain('**')
   })
 
+  it('renders italics but leaves multiplication alone', () => {
+    const { container } = render(<SimpleMarkdown text={'The *churn* file. Try a * b and `x * y`.'} />)
+    expect(container.querySelector('em').textContent).toBe('churn')
+    expect(container.textContent).toContain('a * b')
+    expect(container.querySelector('code').textContent).toBe('x * y')
+  })
+
   it('never turns model output into HTML', () => {
     const { container } = render(<SimpleMarkdown text={'<img src=x onerror=alert(1)> **<b>hi</b>**'} />)
     expect(container.querySelector('img')).toBeNull()

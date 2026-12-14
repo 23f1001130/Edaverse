@@ -5,14 +5,15 @@ import React from 'react'
 // output can never become markup.
 function inline(text, keyPrefix) {
   const parts = []
-  const re = /(\*\*[^*]+\*\*|`[^`]+`)/g
+  const re = /(\*\*[^*]+\*\*|`[^`]+`|\*[^*\s](?:[^*]*[^*\s])?\*)/g
   let last = 0, m, i = 0
   while ((m = re.exec(text))) {
     if (m.index > last) parts.push(text.slice(last, m.index))
     const tok = m[0]
-    parts.push(tok.startsWith('**')
-      ? <strong key={`${keyPrefix}-${i++}`}>{tok.slice(2, -2)}</strong>
-      : <code key={`${keyPrefix}-${i++}`}>{tok.slice(1, -1)}</code>)
+    const key = `${keyPrefix}-${i++}`
+    parts.push(tok.startsWith('**') ? <strong key={key}>{tok.slice(2, -2)}</strong>
+      : tok.startsWith('`') ? <code key={key}>{tok.slice(1, -1)}</code>
+        : <em key={key}>{tok.slice(1, -1)}</em>)
     last = m.index + tok.length
   }
   if (last < text.length) parts.push(text.slice(last))

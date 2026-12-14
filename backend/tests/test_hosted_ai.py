@@ -91,3 +91,25 @@ def test_provider_failure_refunds_the_free_request(client, calls, monkeypatch):
     chat = _chat(client, did)
     assert "no longer offers this model" in chat.text
     assert client.get("/api/ai/status").json()["hosted"]["remaining"] == 2
+
+
+@pytest.mark.parametrize("question", [
+    "Churn rate by contract type",
+    "Average b per a",
+    "Compare c across b",
+    "What is the distribution of c",
+])
+def test_two_column_questions_are_not_answered_by_single_column_shortcuts(client, calls, question):
+    did = _upload(client)
+    body = {"provider": "hosted", "messages": [{"role": "user", "content": question}]}
+    r = client.post(f"/api/datasets/{did}/chat", json=body)
+    assert "typed as" not in r.text and "Looks good." in r.text
+    assert len(calls) == 1
+
+
+def test_simple_column_questions_still_use_instant_answers(client, calls):
+    did = _upload(client)
+    for q, expected in [("what type is column b", "b is typed as"), ("how many rows", "7"), ("missing values in a", "a has")]:
+        r = client.post(f"/api/datasets/{did}/chat", json={"provider": "hosted", "messages": [{"role": "user", "content": q}]})
+        assert expected in r.text, (q, r.text)
+    assert calls == []
