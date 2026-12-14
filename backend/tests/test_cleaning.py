@@ -166,13 +166,15 @@ def test_apply_fix_cap_outliers():
     schema = [_schema("val", "integer")]
     cleaned, log, applied = apply_fixes(df, ["cap_outliers::val"], schema)
 
-    # No value should remain beyond the IQR fences
-    q1 = pd.Series(base).quantile(0.25)
-    q3 = pd.Series(base).quantile(0.75)
+    # No value should remain beyond the Tukey IQR fences of the column (the
+    # same fences the EDA tabs report as the outlier range)
+    q1 = df["val"].quantile(0.25)
+    q3 = df["val"].quantile(0.75)
     iqr = q3 - q1
     lower = q1 - 1.5 * iqr
     upper = q3 + 1.5 * iqr
 
     assert cleaned["val"].max() <= upper
     assert cleaned["val"].min() >= lower
+    assert cleaned["val"].max() < 500 and cleaned["val"].min() > -500
     assert "cap_outliers::val" in applied

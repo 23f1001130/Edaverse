@@ -214,6 +214,10 @@ def suggest_feature_ops(df: pd.DataFrame, schema: list, ignored_op_ids: list | N
                     "category": "encode",
                 })
             else:
+                from app.services.eda import is_id_like
+                if is_id_like(col_info, df):
+                    # Encoding a primary key (one row per value) adds no signal.
+                    continue
                 if target_is_usable and not has_any(f"{col}__target_enc"):
                     add_suggestion({
                         "id": f"target_encode::{col}::{target}",
@@ -282,25 +286,29 @@ def suggest_feature_ops(df: pd.DataFrame, schema: list, ignored_op_ids: list | N
     numeric_cols = [
         c["name"] for c in schema
         if c["type"] in ("integer", "float") and c["name"] in df.columns and "__" not in c["name"]
+        and c["name"] != target
     ]
     if len(numeric_cols) >= 2:
         sub = _nonconstant_numeric_frame(df, numeric_cols)
         numeric_cols = list(sub.columns)
     if len(numeric_cols) >= 2:
         corr = sub.corr().abs()
-        seen = set()
+        # One suggestion per column: with k mutually correlated columns the
+        # pairwise loop would otherwise emit O(k^2) duplicate cards.
+        dropping = set()
         for i, a in enumerate(numeric_cols):
+            if a in dropping:
+                continue
             for b in numeric_cols[i+1:]:
-                key = tuple(sorted([a, b]))
-                if key in seen:
+                if b in dropping:
                     continue
-                seen.add(key)
                 v = corr.loc[a, b] if a in corr.index and b in corr.columns else None
                 if v is not None and v >= 0.9:
                     # drop the one with lower variance
                     var_a = _safe(sub[a].var())
                     var_b = _safe(sub[b].var())
                     drop = b if (var_a or 0) >= (var_b or 0) else a
+                    dropping.add(drop)
                     add_suggestion({
                         "id": f"drop_redundant::{drop}",
                         "column": drop,
@@ -309,6 +317,8 @@ def suggest_feature_ops(df: pd.DataFrame, schema: list, ignored_op_ids: list | N
                         "detail": f'Correlation with {"" + a if drop == b else b} = {round(float(v), 2)}. Highly redundant.',
                         "category": "selection",
                     })
+                    if drop == a:
+                        break
 
     # Zero/near-zero variance filter
     for col_info in schema:
@@ -642,6 +652,10 @@ def promote_engineered(dataset_id: str) -> dict:
     if src is None:
         return {"error": "No engineered data found — run feature engineering first"}
 
+    # Keep restore-to-original possible even when no cleaning was promoted
+    # first, or the dataset is still stored as the streamed CSV.
+    from app.services.cleaning import ensure_original_backup
+    ensure_original_backup(dataset_id)
     # Backup current main once (don't overwrite an existing backup)
     if main_parquet.exists() and not backup.exists():
         shutil.copy(main_parquet, backup)

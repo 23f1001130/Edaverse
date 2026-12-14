@@ -4,6 +4,7 @@ import math
 import re
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import StreamingResponse
+from typing import Literal
 from pydantic import BaseModel
 from app.services.ollama import get_ollama_status, generate_insight
 from app.services.ai_providers import stream_ai, humanize_error, DEFAULT_MODELS
@@ -11,12 +12,14 @@ from app.services.store import get_dataset, save_insight, get_cached_insight
 from app.services.eda import _load_df as _load_eda_df
 from app.services.ai_dataframe_exec import execute_pandas_code, is_dataframe_question
 from app.services.limiter import limiter
+from app.services.auth import get_request_user_id
 
 router = APIRouter()
 
 
 class ChatMessage(BaseModel):
-    role: str
+    # "system" is reserved for the server-built dataset context.
+    role: Literal["user", "assistant"]
     content: str
 
 class ChatRequest(BaseModel):
@@ -445,7 +448,7 @@ async def ollama_status(request: Request):
 @router.post("/datasets/{dataset_id}/insight")
 @limiter.limit("10/minute")
 async def generate_dataset_insight(request: Request, dataset_id: str, req: InsightRequest = InsightRequest()):
-    dataset = get_dataset(dataset_id)
+    dataset = get_dataset(dataset_id, get_request_user_id(request))
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
 
@@ -494,7 +497,7 @@ async def generate_dataset_insight(request: Request, dataset_id: str, req: Insig
 @router.post("/datasets/{dataset_id}/chat")
 @limiter.limit("15/minute")
 async def chat_with_dataset(request: Request, dataset_id: str, req: ChatRequest):
-    dataset = get_dataset(dataset_id)
+    dataset = get_dataset(dataset_id, get_request_user_id(request))
     if not dataset:
         raise HTTPException(status_code=404, detail="Dataset not found")
 

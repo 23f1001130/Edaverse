@@ -1,9 +1,12 @@
 import json
+import logging
 import math
 from pathlib import Path
 import pandas as pd
 import numpy as np
 from app.services.store import ensure_dataset_file
+
+logger = logging.getLogger(__name__)
 
 DATA_DIR = Path(__file__).parent.parent.parent / "data" / "datasets"
 
@@ -155,7 +158,7 @@ def compute_distributions(df: pd.DataFrame, schema: list) -> list:
                     }
                 })
             except Exception:
-                pass
+                logger.debug("Distribution failed for numeric column %s", col, exc_info=True)
 
         elif col_type in ("categorical", "boolean"):
             try:
@@ -182,7 +185,7 @@ def compute_distributions(df: pd.DataFrame, schema: list) -> list:
                     },
                 })
             except Exception:
-                pass
+                logger.debug("Distribution failed for categorical column %s", col, exc_info=True)
 
         elif col_type == "text":
             try:
@@ -200,7 +203,7 @@ def compute_distributions(df: pd.DataFrame, schema: list) -> list:
                         "reason": f"Free text — {nuniq} unique values",
                     })
             except Exception:
-                pass
+                logger.debug("Distribution failed for text column %s", col, exc_info=True)
 
         elif col_type == "datetime":
             try:
@@ -218,7 +221,7 @@ def compute_distributions(df: pd.DataFrame, schema: list) -> list:
                         "count": len(parsed),
                     })
             except Exception:
-                pass
+                logger.debug("Distribution failed for datetime column %s", col, exc_info=True)
 
     return results
 

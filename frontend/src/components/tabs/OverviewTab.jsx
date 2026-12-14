@@ -29,7 +29,8 @@ function MissingnessMatrix({ matrix }) {
 
 export default function OverviewTab({ data, eda }) {
   const numeric = data.schema.filter(c => ['integer','float'].includes(c.type)).length
-  const categorical = data.schema.length - numeric
+  const categorical = data.schema.filter(c => ['categorical','text','boolean'].includes(c.type)).length
+  const otherTypes = data.schema.length - numeric - categorical
   const totalNullPct = data.schema.length
     ? (data.schema.reduce((s,c) => s + (c.null_pct||0), 0) / data.schema.length).toFixed(1)
     : 0
@@ -57,7 +58,7 @@ export default function OverviewTab({ data, eda }) {
         <div className="stat-box">
           <div className="stat-box-label">Columns</div>
           <div className="stat-box-value">{data.shape.columns}</div>
-          <div className="stat-box-sub">{numeric} numeric · {categorical} categorical</div>
+          <div className="stat-box-sub">{numeric} numeric · {categorical} categorical{otherTypes > 0 ? ` · ${otherTypes} other` : ''}</div>
         </div>
         <div className="stat-box">
           <div className="stat-box-label">Null Rate</div>

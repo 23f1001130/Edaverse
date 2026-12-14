@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { getAuthHeaders, apiFetch } from '../../services/api.js'
+import { getAuthHeaders, apiFetch, downloadFile } from '../../services/api.js'
 import { fireToast, getSetting } from '../../services/toast.js'
 import './tabs.css'
 
@@ -270,7 +270,7 @@ export default function FeatureEngineeringTab({ data, onDataUpdate }) {
                 style={{ background: 'var(--green)', color: 'var(--on-success)', border: 'none', borderRadius: 8, padding: '9px 18px', fontSize: 13, fontWeight: 600, cursor: 'pointer', opacity: promoting ? 0.6 : 1 }}>
                 {promoting ? 'Switching…' : '↻ Continue with engineered data'}
               </button>
-              <button onClick={() => window.open(`${BASE}/api/datasets/${data.id}/download-engineered`, '_blank')}
+              <button onClick={() => downloadFile(`${BASE}/api/datasets/${data.id}/download-engineered`, (data.filename?.replace(/\.[^.]+$/, '') || 'dataset') + '_engineered.csv').catch(() => fireToast('Could not download the engineered file. Please try again.', 'error'))}
                 style={{ background: 'var(--bg-card)', color: 'var(--text-primary)', border: '1px solid var(--border-default)', borderRadius: 8, padding: '9px 18px', fontSize: 13, fontWeight: 600, cursor: 'pointer' }}>
                 ↓ Download engineered CSV
               </button>

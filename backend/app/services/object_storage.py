@@ -73,6 +73,16 @@ def download_dataset_artifact(dataset_id: str, filename: str, destination: Path,
         return False
 
 
+def delete_dataset_artifact(dataset_id: str, filename: str) -> None:
+    client = _client()
+    if client is None:
+        return
+    try:
+        client.delete_object(Bucket=os.getenv("R2_BUCKET"), Key=object_key(dataset_id, Path(filename)))
+    except Exception:
+        return
+
+
 def delete_dataset_artifacts(dataset_id: str) -> None:
     client = _client()
     if client is None:

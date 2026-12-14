@@ -12,6 +12,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.responses import JSONResponse
 
 router = APIRouter()
+# shortcut: per-process lock, only safe with a single worker; switch to Redis/file lock if scaling
 _upload_lock = threading.Lock()
 
 
@@ -40,6 +41,16 @@ def _max_upload_bytes() -> int:
     except (TypeError, ValueError):
         return 100 * 1024 * 1024
 
+def _looks_binary(sample: bytes) -> bool:
+    """True for files that are not text tables (images, archives, executables)."""
+    if not sample or sample.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return False  # empty, or UTF-16 text (whose ASCII chars carry NUL bytes)
+    if b"\x00" in sample:
+        return True
+    control = sum(1 for b in sample if b < 32 and b not in (9, 10, 12, 13))
+    return control / len(sample) > 0.05
+
+
 @router.post("/upload")
 @limiter.limit("10/minute")
 def upload_file(
@@ -58,6 +69,11 @@ def upload_file(
     file.file.seek(0)
     if size == 0:
         raise HTTPException(status_code=400, detail="File is empty")
+
+    ext = file.filename.rsplit(".", 1)[-1].lower() if "." in file.filename else ""
+    if ext not in ("xlsx", "xls") and _looks_binary(file.file.read(65536)):
+        raise HTTPException(status_code=400, detail="This doesn't look like a text CSV file. Upload a CSV, TSV or Excel file.")
+    file.file.seek(0)
 
     max_bytes = _max_upload_bytes()
     if size > max_bytes:
@@ -80,6 +96,8 @@ def upload_file(
     try:
         result = parse_upload(file.filename, file.file, size, hr)
         temp_path = result.get("_data_path")
+        if result.get("success") and not (result.get("shape") or {}).get("rows"):
+            raise HTTPException(status_code=400, detail="This file has column headers but no data rows.")
         if result.get("success"):
             result = save_dataset(result, owner_id=owner_id)
         return result

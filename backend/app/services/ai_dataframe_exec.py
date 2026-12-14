@@ -17,6 +17,44 @@ ALLOWED_METHODS = {
     "value_counts",
 }
 ALLOWED_NAMES = {"df", "result", "True", "False", "None"}
+# agg() dispatches string names to *any* DataFrame/GroupBy method (e.g. "to_csv",
+# "to_pickle", "query"), so its function specs must come from this closed set.
+SAFE_AGG_FUNCS = {
+    "count", "first", "last", "max", "mean", "median", "min", "nunique",
+    "prod", "sem", "size", "skew", "std", "sum", "var",
+}
+SAFE_AGG_KEYWORDS = {"axis", "numeric_only"}
+
+
+def _is_str(node) -> bool:
+    return isinstance(node, ast.Constant) and isinstance(node.value, str)
+
+
+def _is_safe_agg_spec(node) -> bool:
+    if _is_str(node):
+        return node.value in SAFE_AGG_FUNCS
+    if isinstance(node, (ast.List, ast.Tuple)):
+        return bool(node.elts) and all(_is_safe_agg_spec(e) for e in node.elts)
+    if isinstance(node, ast.Dict):
+        return all(k is not None and _is_str(k) for k in node.keys) and all(_is_safe_agg_spec(v) for v in node.values)
+    return False
+
+
+def _validate_agg_call(node: ast.Call) -> None:
+    for arg in node.args:
+        if not _is_safe_agg_spec(arg):
+            raise ValueError("agg() only accepts standard aggregation names.")
+    for kw in node.keywords:
+        if kw.arg == "func" and _is_safe_agg_spec(kw.value):
+            continue
+        if kw.arg in SAFE_AGG_KEYWORDS and isinstance(kw.value, ast.Constant) and not isinstance(kw.value.value, str):
+            continue
+        # Named aggregation: total=("column", "sum")
+        value = kw.value
+        if (kw.arg and isinstance(value, ast.Tuple) and len(value.elts) == 2
+                and _is_str(value.elts[0]) and _is_str(value.elts[1]) and value.elts[1].value in SAFE_AGG_FUNCS):
+            continue
+        raise ValueError("agg() only accepts standard aggregation names.")
 
 
 def is_dataframe_question(question: str) -> bool:
@@ -65,6 +103,10 @@ def _validate_code(code: str) -> None:
                 raise ValueError(f"Direct function calls are not allowed: {func.id}")
             if isinstance(func, ast.Attribute) and func.attr not in ALLOWED_METHODS:
                 raise ValueError(f"Unsupported call: {func.attr}")
+            if isinstance(func, ast.Attribute) and func.attr == "agg":
+                _validate_agg_call(node)
+        if isinstance(node, ast.keyword) and node.arg is None:
+            raise ValueError("Keyword unpacking is not allowed.")
 
 
 def execute_pandas_code(dataset_id: str, code: str, timeout: int = 8) -> dict:
@@ -101,22 +143,19 @@ def pack(value):
 
 print(json.dumps({{"result": pack(result)}}, default=str))
 """
-    with tempfile.NamedTemporaryFile("w", suffix=".py", encoding="utf-8", delete=False) as f:
-        f.write(runner)
-        script = f.name
-    try:
+    # Run from a throwaway directory so any relative path a snippet manages to
+    # touch never lands in the app or dataset folders.
+    with tempfile.TemporaryDirectory(prefix="ai_exec_") as workdir:
+        script = Path(workdir) / "runner.py"
+        script.write_text(runner, encoding="utf-8")
         proc = subprocess.run(
-            [sys.executable, script],
+            [sys.executable, "-I", str(script)],
             capture_output=True,
             text=True,
             timeout=timeout,
             check=False,
+            cwd=workdir,
         )
         if proc.returncode != 0:
             raise ValueError(proc.stderr.strip()[:500] or "Pandas execution failed.")
         return json.loads(proc.stdout.strip())
-    finally:
-        try:
-            Path(script).unlink()
-        except Exception:
-            pass

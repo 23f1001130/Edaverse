@@ -2,18 +2,6 @@ import axios from 'axios'
 
 const BASE = import.meta.env.VITE_API_URL || ''
 
-// Retry GET requests up to 2 times on network errors or 5xx responses.
-axios.interceptors.response.use(null, async (error) => {
-  const config = error.config
-  if (!config || config.method !== 'get') return Promise.reject(error)
-  config._retryCount = (config._retryCount || 0) + 1
-  if (config._retryCount > 2) return Promise.reject(error)
-  const status = error.response?.status
-  if (status && status < 500) return Promise.reject(error)
-  await new Promise(r => setTimeout(r, config._retryCount * 600))
-  return axios(config)
-})
-
 export async function getAuthHeaders({ fresh = false } = {}) {
   const headers = {}
   try {
@@ -33,56 +21,6 @@ export async function getAuthHeaders({ fresh = false } = {}) {
   return headers
 }
 
-export async function uploadFile(file, onProgress, headerRow = null) {
-  const form = new FormData()
-  form.append('file', file)
-  if (headerRow !== null) form.append('header_row', headerRow)
-  const headers = await getAuthHeaders({ fresh: true })
-
-  const res = await axios.post(`${BASE}/api/upload`, form, {
-    headers,
-    timeout: 600000,
-    onUploadProgress: (e) => {
-      if (onProgress && e.total) {
-        onProgress(Math.round((e.loaded * 100) / e.total))
-      }
-    }
-  })
-  return res.data
-}
-
-export async function fetchDatasets({ limit = 20, offset = 0 } = {}) {
-  const headers = await getAuthHeaders()
-  const res = await axios.get(`${BASE}/api/datasets`, { headers, params: { limit, offset } })
-  return res.data
-}
-
-export async function fetchDataset(id) {
-  const headers = await getAuthHeaders()
-  const res = await axios.get(`${BASE}/api/datasets/${id}`, { headers })
-  return res.data
-}
-
-export async function deleteDataset(id) {
-  const headers = await getAuthHeaders()
-  const res = await axios.delete(`${BASE}/api/datasets/${id}`, { headers })
-  return res.data
-}
-
-export async function loadDemo() {
-  const headers = await getAuthHeaders()
-  const res = await axios.post(`${BASE}/api/demo`, {}, { headers })
-  return res.data
-}
-
-export async function fetchConfig() {
-  const headers = await getAuthHeaders()
-  const res = await axios.get(`${BASE}/api/config`, { headers })
-  return res.data
-}
-
-// Wraps fetch() with automatic auth headers and retry-on-failure for GET requests.
-// Use for regular (non-streaming) API calls instead of bare fetch().
 export async function apiFetch(url, options = {}) {
   const authHeaders = await getAuthHeaders()
   const merged = { ...options, headers: { ...authHeaders, ...options.headers } }
@@ -104,4 +42,64 @@ export async function apiFetch(url, options = {}) {
     }
   }
   throw lastErr
+}
+
+// Authenticated file download: a plain link or window.open() cannot carry the
+// Authorization header, so signed-in users' files would 404.
+export async function downloadFile(url, filename) {
+  const res = await apiFetch(url)
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  const href = URL.createObjectURL(await res.blob())
+  const link = document.createElement('a')
+  link.href = href
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  document.body.removeChild(link)
+  setTimeout(() => URL.revokeObjectURL(href), 30000)
+}
+
+async function jsonApi(url, options = {}) {
+  const res = await apiFetch(url, options)
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)
+  return res.json()
+}
+
+export async function uploadFile(file, onProgress, headerRow = null) {
+  const form = new FormData()
+  form.append('file', file)
+  if (headerRow !== null) form.append('header_row', headerRow)
+  const headers = await getAuthHeaders({ fresh: true })
+
+  const res = await axios.post(`${BASE}/api/upload`, form, {
+    headers,
+    timeout: 600000,
+    onUploadProgress: (e) => {
+      if (onProgress && e.total) {
+        onProgress(Math.round((e.loaded * 100) / e.total))
+      }
+    }
+  })
+  return res.data
+}
+
+export async function fetchDatasets({ limit = 20, offset = 0 } = {}) {
+  const params = new URLSearchParams({ limit, offset })
+  return jsonApi(`${BASE}/api/datasets?${params}`)
+}
+
+export async function fetchDataset(id) {
+  return jsonApi(`${BASE}/api/datasets/${id}`)
+}
+
+export async function deleteDataset(id) {
+  return jsonApi(`${BASE}/api/datasets/${id}`, { method: 'DELETE' })
+}
+
+export async function loadDemo() {
+  return jsonApi(`${BASE}/api/demo`, { method: 'POST' })
+}
+
+export async function fetchConfig() {
+  return jsonApi(`${BASE}/api/config`)
 }

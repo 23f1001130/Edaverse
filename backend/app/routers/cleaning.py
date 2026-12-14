@@ -3,6 +3,7 @@ import uuid
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
+from app.services.http_utils import attachment_disposition
 from app.services.auth import get_request_user_id
 from app.services.cleaning import (
     suggest_fixes, clean_dataset, get_clean_csv, _load_df,
@@ -149,8 +150,7 @@ def use_cleaned(dataset_id: str, request: Request, req: PromoteCleanRequest | No
         merged = _merge_workflow_ids(dataset_id, "applied_cleaning_fix_ids", req.fix_ids)
         if merged is not None:
             updated = merged
-        for fix_id in req.fix_ids:
-            append_operation_log(dataset_id, _cleaning_log_entry(fix_id))
+        append_operation_log(dataset_id, [_cleaning_log_entry(fix_id) for fix_id in req.fix_ids])
         updated = get_dataset(dataset_id, owner_id) or updated
     if updated is None:
         raise HTTPException(status_code=500, detail="Failed to update dataset record")
@@ -184,14 +184,16 @@ def restore(dataset_id: str, request: Request):
 
 
 @router.get("/datasets/{dataset_id}/download")
-def download_clean(dataset_id: str):
+def download_clean(dataset_id: str, request: Request):
+    dataset = get_dataset(dataset_id, get_request_user_id(request))
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
     csv_bytes = get_clean_csv(dataset_id)
     if csv_bytes is None:
         raise HTTPException(status_code=404, detail="No cleaned file — run cleaning first")
-    dataset = get_dataset(dataset_id)
-    fname = (dataset.get("filename", "data") if dataset else "data").rsplit(".", 1)[0]
+    fname = (dataset.get("filename", "data") or "data").rsplit(".", 1)[0]
     return Response(
         content=csv_bytes,
         media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{fname}_cleaned.csv"'},
+        headers={"Content-Disposition": attachment_disposition(f"{fname}_cleaned.csv")},
     )

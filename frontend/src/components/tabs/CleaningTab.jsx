@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react'
-import { getAuthHeaders, apiFetch } from '../../services/api.js'
+import { getAuthHeaders, apiFetch, downloadFile } from '../../services/api.js'
 import { fireToast, getSetting } from '../../services/toast.js'
 import './tabs.css'
 
@@ -300,7 +300,7 @@ export default function CleaningTab({ data, onDataUpdate }) {
             <button className="clean-success-btn" onClick={useCleaned} disabled={promoting}>
               {promoting ? 'Switching…' : '↻ Continue with cleaned data'}
             </button>
-            <button className="clean-secondary-btn" onClick={() => window.open(`${BASE}/api/datasets/${data.id}/download`, '_blank')}>
+            <button className="clean-secondary-btn" onClick={() => downloadFile(`${BASE}/api/datasets/${data.id}/download`, (data.filename?.replace(/\.[^.]+$/, '') || 'dataset') + '_cleaned.csv').catch(() => fireToast('Could not download the cleaned file. Please try again.', 'error'))}>
               ↓ Download cleaned CSV
             </button>
             <button className="clean-ghost-btn" onClick={() => setResult(null)}>

@@ -226,13 +226,15 @@ def cleanup_expired_datasets(now: datetime | None = None) -> int:
     return deleted
 
 
-def append_operation_log(dataset_id: str, entry: dict) -> None:
-    """Append a timestamped entry to the dataset's operations_log list."""
+def append_operation_log(dataset_id: str, entry: dict | list[dict]) -> None:
+    """Append timestamped entries to the dataset's operations_log in one write."""
+    entries = entry if isinstance(entry, list) else [entry]
+    if not entries:
+        return
     data = get_dataset(dataset_id)
     if not data:
         return
-    log = data.setdefault("operations_log", [])
-    log.append(entry)
+    data.setdefault("operations_log", []).extend(entries)
     save_dataset_record(data)
 
 
@@ -245,9 +247,16 @@ def storage_info() -> dict:
     return {"storage": backend, "datasets_count": count}
 
 
+_last_cleanup: float = 0.0
+
 def list_datasets(user_id: str | None = None, include_demo: bool = False,
                   limit: int | None = None, offset: int = 0) -> list[dict]:
-    cleanup_expired_datasets()
+    global _last_cleanup
+    import time
+    now = time.monotonic()
+    if now - _last_cleanup > 300:
+        _last_cleanup = now
+        cleanup_expired_datasets()
     summaries = []
     mongo_ok = False
     collection = _mongo_collection()

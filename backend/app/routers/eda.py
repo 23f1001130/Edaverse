@@ -3,6 +3,7 @@ import logging
 import sqlite3
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response, StreamingResponse
+from app.services.http_utils import attachment_disposition
 from app.services.eda import (
     compute_eda, compute_target_analysis, stream_target_analysis,
 )
@@ -94,17 +95,16 @@ def get_model_importance(request: Request, dataset_id: str, target: str = Query(
 
 
 @router.get("/datasets/{dataset_id}/report")
-def export_report(request: Request, dataset_id: str, target: str | None = None):
+def export_report(request: Request, dataset_id: str, target: str | None = None, inline: bool = False):
     dataset = get_dataset(dataset_id, get_request_user_id(request))
     if dataset is None:
         raise HTTPException(status_code=404, detail="Dataset not found")
     html = build_html_report(dataset, target)
     fname = (dataset.get("filename", "dataset").rsplit(".", 1)[0]) + "_eda_report.html"
-    return Response(
-        content=html,
-        media_type="text/html",
-        headers={"Content-Disposition": f'attachment; filename="{fname}"'},
-    )
+    headers = {}
+    if not inline:
+        headers["Content-Disposition"] = attachment_disposition(fname)
+    return Response(content=html, media_type="text/html", headers=headers)
 
 
 @router.get("/datasets/{dataset_id}/comparison")

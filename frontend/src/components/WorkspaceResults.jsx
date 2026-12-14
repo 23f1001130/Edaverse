@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, Suspense } from 'react'
 import HeaderPicker from './HeaderPicker.jsx'
 import AnalysisScope from './AnalysisScope.jsx'
 import ToastContainer from './ToastContainer.jsx'
+import { apiFetch, downloadFile } from '../services/api.js'
 import { fireToast, getSetting, TOUR_REPLAY_EVENT } from '../services/toast.js'
 import './WorkspaceResults.css'
 
@@ -172,27 +173,36 @@ export default function WorkspaceResults({ data: initialData, onReparse, reparsi
     refreshEda(updated || data)
   }
 
-  async function downloadReport() {
+  async function viewReport() {
+    // Open the tab synchronously, inside the click: browsers block window.open()
+    // once an await has run, and the report takes a moment to generate.
+    const win = window.open('', '_blank')
     try {
-      const headers = await getAuthHeaders()
-      const response = await fetch(`${BASE}/api/datasets/${data.id}/report`, { headers })
+      const response = await apiFetch(`${BASE}/api/datasets/${data.id}/report?inline=true`)
       if (!response.ok) throw new Error('Report unavailable')
-      const url = URL.createObjectURL(await response.blob())
-      const link = document.createElement('a')
-      link.href = url
-      link.download = (data.filename?.replace(/\.[^.]+$/, '') || 'dataset') + '_eda_report.html'
-      link.click()
-      setTimeout(() => URL.revokeObjectURL(url), 30000)
+      const url = URL.createObjectURL(new Blob([await response.blob()], { type: 'text/html' }))
+      if (win && !win.closed) win.location.href = url
+      else window.open(url, '_blank')
+      setTimeout(() => URL.revokeObjectURL(url), 60000)
     } catch {
+      if (win && !win.closed) win.close()
       fireToast('Could not generate the report. Please try again.', 'error')
+    }
+  }
+
+  async function exportCsv() {
+    if (!data.id) return
+    try {
+      await downloadFile(`${BASE}/api/datasets/${data.id}/export`, (data.filename?.replace(/\.[^.]+$/, '') || 'dataset') + '.csv')
+    } catch {
+      fireToast('Could not export the dataset. Please try again.', 'error')
     }
   }
 
   async function openNotebookInColab() {
     if (!data.id) return
     try {
-      const headers = await getAuthHeaders()
-      const r = await fetch(`${BASE}/api/datasets/${data.id}/notebook`, { headers })
+      const r = await apiFetch(`${BASE}/api/datasets/${data.id}/notebook`)
       if (!r.ok) {
         fireToast('Could not generate the notebook. Please try again.', 'error')
         return
@@ -286,7 +296,7 @@ export default function WorkspaceResults({ data: initialData, onReparse, reparsi
             </svg>
             AI Narrative
           </button>
-          <button className="wr-export-btn" onClick={() => data.id && window.open(`${BASE}/api/datasets/${data.id}/download`, '_blank')} title="Export CSV">
+          <button className="wr-export-btn" onClick={exportCsv} title="Export current data as CSV">
             <svg className="wr-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
               <polyline points="7 10 12 15 17 10"/>
@@ -294,7 +304,7 @@ export default function WorkspaceResults({ data: initialData, onReparse, reparsi
             </svg>
             Export
           </button>
-          <button className="wr-export-btn" onClick={downloadReport} title="HTML Report">
+          <button className="wr-export-btn" onClick={viewReport} title="View HTML Report in new tab">
             <svg className="wr-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
               <polyline points="14 2 14 8 20 8"/>

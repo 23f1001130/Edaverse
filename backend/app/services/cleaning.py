@@ -4,7 +4,7 @@ from pathlib import Path
 import pandas as pd
 import numpy as np
 from app.services.store import ensure_dataset_file
-from app.services.object_storage import upload_dataset_artifact
+from app.services.object_storage import upload_dataset_artifact, delete_dataset_artifact
 
 DATA_DIR = Path(__file__).parent.parent.parent / "data" / "datasets"
 logger = logging.getLogger(__name__)
@@ -17,7 +17,11 @@ def _finite_numeric(series: pd.Series) -> pd.Series:
 
 
 def _iqr_fences(series: pd.Series) -> tuple[float, float] | None:
-    """Return stable IQR fences, recomputing once after removing extremes."""
+    """Return Tukey IQR fences (Q1 - 1.5*IQR, Q3 + 1.5*IQR).
+
+    Same definition as the EDA Overview/Distributions tabs, so the outlier
+    range shown there matches the range the cleaning fix clips to.
+    """
     numeric = _finite_numeric(series)
     if len(numeric) < 4:
         return None
@@ -25,14 +29,7 @@ def _iqr_fences(series: pd.Series) -> tuple[float, float] | None:
     iqr = q3 - q1
     if iqr <= 0:
         return None
-    lower, upper = q1 - 1.5 * iqr, q3 + 1.5 * iqr
-    core = numeric[(numeric >= lower) & (numeric <= upper)]
-    if len(core) >= 4 and len(core) < len(numeric):
-        q1, q3 = core.quantile(0.25), core.quantile(0.75)
-        iqr = q3 - q1
-        if iqr > 0:
-            lower, upper = q1 - 1.5 * iqr, q3 + 1.5 * iqr
-    return float(lower), float(upper)
+    return float(q1 - 1.5 * iqr), float(q3 + 1.5 * iqr)
 
 
 def _knn_fill_numeric(df: pd.DataFrame, target_col: str, k: int = 5) -> tuple[pd.Series, int]:
@@ -46,8 +43,12 @@ def _knn_fill_numeric(df: pd.DataFrame, target_col: str, k: int = 5) -> tuple[pd
     ][:12]
     target = numeric_df[target_col].copy()
     missing_idx = target[target.isna()].index
-    if len(missing_idx) == 0 or len(predictors) < 2:
+    if len(missing_idx) == 0:
         return target, 0
+    if len(predictors) < 2:
+        # Not enough dense predictor columns for neighbours; the fix promises a
+        # median fallback rather than silently leaving the nulls in place.
+        return target.fillna(target.median()), int(len(missing_idx))
 
     donor_mask = target.notna() & numeric_df[predictors].notna().any(axis=1)
     donors = numeric_df.loc[donor_mask, predictors]
@@ -246,6 +247,7 @@ def apply_fixes(df: pd.DataFrame, fix_ids: list, schema: list) -> tuple[pd.DataF
     """Apply selected fixes and return cleaned df + change log."""
     log = []
     applied = []
+    source = df
     df = df.copy()
     type_by_col = {c.get("name"): c.get("type") for c in schema}
 
@@ -325,7 +327,9 @@ def apply_fixes(df: pd.DataFrame, fix_ids: list, schema: list) -> tuple[pd.DataF
 
         elif action == "cap_outliers":
             numeric = pd.to_numeric(df[col], errors="coerce").replace([np.inf, -np.inf], np.nan)
-            fences = _iqr_fences(numeric)
+            # Use the fences the user previewed (computed on the data before any
+            # selected imputation shifted the distribution).
+            fences = _iqr_fences(source[col]) if col in source.columns else _iqr_fences(numeric)
             if fences:
                 lower, upper = fences
                 capped = int(((numeric < lower) | (numeric > upper)).sum())
@@ -378,12 +382,36 @@ def get_clean_csv(dataset_id: str) -> bytes | None:
     return None
 
 
+def ensure_original_backup(dataset_id: str) -> None:
+    """Snapshot the as-uploaded data once, before the first promotion.
+
+    Large uploads are stored as CSV (no parquet yet), and feature engineering can
+    be promoted without any cleaning; both must still be restorable.
+    """
+    backup = DATA_DIR / f"{dataset_id}_original.parquet"
+    if backup.exists() or has_original_backup(dataset_id):
+        return
+    df = _load_df(dataset_id)
+    if df is None:
+        return
+    df.to_parquet(backup, index=False)
+    upload_dataset_artifact(dataset_id, backup)
+
+
+def discard_derived_artifacts(dataset_id: str) -> None:
+    """Drop cleaned/engineered outputs that no longer match the active data."""
+    for name in (f"{dataset_id}_clean.parquet", f"{dataset_id}_clean.csv",
+                 f"{dataset_id}_feat.parquet", f"{dataset_id}_feat.csv",
+                 f"{dataset_id}_pre_feat.parquet"):
+        (DATA_DIR / name).unlink(missing_ok=True)
+        delete_dataset_artifact(dataset_id, name)
+
+
 def promote_cleaned(dataset_id: str) -> dict:
     import shutil
     clean_parquet = DATA_DIR / f"{dataset_id}_clean.parquet"
     clean_csv = DATA_DIR / f"{dataset_id}_clean.csv"
     main_parquet = DATA_DIR / f"{dataset_id}.parquet"
-    backup_parquet = DATA_DIR / f"{dataset_id}_original.parquet"
 
     src = clean_parquet if clean_parquet.exists() else (clean_csv if clean_csv.exists() else None)
     if src is None:
@@ -393,9 +421,7 @@ def promote_cleaned(dataset_id: str) -> dict:
     if src is None:
         return {"error": "No cleaned data found — run cleaning first"}
 
-    if main_parquet.exists() and not backup_parquet.exists():
-        shutil.copy(main_parquet, backup_parquet)
-        upload_dataset_artifact(dataset_id, backup_parquet)
+    ensure_original_backup(dataset_id)
 
     if src.suffix == ".parquet":
         df = pd.read_parquet(src)
@@ -424,5 +450,6 @@ def restore_original(dataset_id: str) -> dict:
         return {"error": "No original backup found"}
     shutil.copy(backup, main)
     upload_dataset_artifact(dataset_id, main)
+    discard_derived_artifacts(dataset_id)
     df = pd.read_parquet(main)
     return {"ok": True, "df": df}

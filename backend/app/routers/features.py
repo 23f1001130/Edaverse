@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
+from app.services.http_utils import attachment_disposition
 from app.services.auth import get_request_user_id
 from app.services.features import suggest_feature_ops, apply_feature_ops, get_feat_csv, _load_df, promote_engineered
 from app.services.store import get_dataset, append_operation_log
@@ -98,8 +99,7 @@ def use_engineered(dataset_id: str, request: Request, req: PromoteFeatureRequest
         merged = _merge_workflow_ids(dataset_id, "applied_feature_op_ids", req.op_ids)
         if merged is not None:
             updated = merged
-        for op_id in req.op_ids:
-            append_operation_log(dataset_id, _feature_log_entry(op_id))
+        append_operation_log(dataset_id, [_feature_log_entry(op_id) for op_id in req.op_ids])
         updated = get_dataset(dataset_id, owner_id) or updated
     if updated is None:
         raise HTTPException(status_code=500, detail="Failed to update dataset record")
@@ -107,14 +107,16 @@ def use_engineered(dataset_id: str, request: Request, req: PromoteFeatureRequest
 
 
 @router.get("/datasets/{dataset_id}/download-engineered")
-def download_engineered(dataset_id: str):
+def download_engineered(dataset_id: str, request: Request):
+    dataset = get_dataset(dataset_id, get_request_user_id(request))
+    if not dataset:
+        raise HTTPException(status_code=404, detail="Dataset not found")
     csv_bytes = get_feat_csv(dataset_id)
     if csv_bytes is None:
         raise HTTPException(status_code=404, detail="No engineered file — run feature engineering first")
-    dataset = get_dataset(dataset_id)
-    fname = (dataset.get("filename", "data") if dataset else "data").rsplit(".", 1)[0]
+    fname = (dataset.get("filename", "data") or "data").rsplit(".", 1)[0]
     return Response(
         content=csv_bytes,
         media_type="text/csv",
-        headers={"Content-Disposition": f'attachment; filename="{fname}_engineered.csv"'},
+        headers={"Content-Disposition": attachment_disposition(f"{fname}_engineered.csv")},
     )
