@@ -250,3 +250,23 @@ def test_chat_rejects_client_supplied_system_messages(client):
     assert client.post(f"/api/datasets/{did}/chat", json=body).status_code == 422
     body["messages"] = body["messages"][1:]
     assert client.post(f"/api/datasets/{did}/chat", json=body).status_code == 200
+
+
+@pytest.mark.parametrize("code", [
+    "result = df['churn'].eq('Yes').groupby(df['contract_type']).mean().mul(100).round(1)",
+    "result = df.pivot_table(index='a', columns='b', values='c', aggfunc='mean')",
+    "result = df.loc[df['a'].isin(['x', 'y']), 'c'].describe()",
+    "result = df.groupby('a')['c'].mean().rename('avg').unstack()",
+])
+def test_sandbox_allows_common_analysis_snippets(code):
+    _validate_code(code)
+
+
+@pytest.mark.parametrize("code", [
+    "result = df.pivot_table(index='a', values='c', aggfunc='to_pickle')",
+    "result = df.pivot_table(index='a', values='c', aggfunc=['mean', 'to_csv'])",
+    "result = df.pivot_table('c', 'a', None, 'to_pickle')",
+])
+def test_sandbox_rejects_pivot_table_dispatch_to_arbitrary_methods(code):
+    with pytest.raises(ValueError):
+        _validate_code(code)

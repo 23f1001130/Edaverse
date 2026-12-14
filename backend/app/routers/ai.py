@@ -379,6 +379,8 @@ def _schema_brief(dataset: dict) -> str:
             bits.append(f"{col.get('null_pct')}% missing")
         if col.get("unique") is not None:
             bits.append(f"{col.get('unique')} unique")
+        if col.get("top_values"):
+            bits.append("values include " + ", ".join(repr(v) for v in col["top_values"][:5]))
         lines.append(" - " + " | ".join(str(b) for b in bits if b != ""))
     return "\n".join(lines)
 
@@ -411,18 +413,33 @@ Rules:
 - Do not import anything.
 - Do not use direct functions like len().
 - Prefer groupby/value_counts/corr/describe/head/sort_values.
+- For a rate of a yes/no column, compare to its value, e.g.
+  result = df['col'].eq('Yes').groupby(df['group']).mean().mul(100).round(1)
+- Use the exact column names and values listed above.
 - Cap large outputs with .head(20).""",
         },
         {"role": "user", "content": question},
     ]
-    try:
-        raw = await _collect_ai(code_messages, provider, model, api_key)
-        parsed = _extract_json_object(raw)
-        code = (parsed or {}).get("code", "")
-        if not code.strip().startswith("result"):
+    result = None
+    messages = list(code_messages)
+    for _attempt in range(2):
+        try:
+            raw = await _collect_ai(messages, provider, model, api_key)
+        except Exception:
             return None
-        result = execute_pandas_code(dataset["id"], code)
-    except Exception:
+        code = ((_extract_json_object(raw) or {}).get("code") or "").strip()
+        try:
+            if not code.startswith("result"):
+                raise ValueError("The code must be a single snippet that assigns to result.")
+            result = execute_pandas_code(dataset["id"], code)
+            break
+        except Exception as exc:
+            # One correction round: show the model why its code was rejected.
+            messages = code_messages + [
+                {"role": "assistant", "content": raw[:2000]},
+                {"role": "user", "content": f"That code failed: {str(exc)[:300]}. Return corrected strict JSON only."},
+            ]
+    if result is None:
         return None
 
     explain_messages = [
@@ -552,6 +569,12 @@ async def chat_with_dataset(request: Request, dataset_id: str, req: ChatRequest)
         model = _provider_model(req.provider, model)
 
     dataframe_answer = await _dataframe_tool_answer(dataset, latest_user, provider, model, api_key)
+    if not dataframe_answer and is_dataframe_question(latest_user):
+        messages.insert(1 if system else 0, {"role": "system", "content": (
+            "The exact calculation for this question could not be run on the full data. "
+            "Answer from the summary statistics above, say clearly that the answer is approximate, "
+            "and do not write code or placeholder tables for the user to fill in."
+        )})
     if dataframe_answer:
         async def dataframe_stream():
             yield f"data: {json.dumps({'token': dataframe_answer, 'source': 'dataframe_tool'})}\n\n"

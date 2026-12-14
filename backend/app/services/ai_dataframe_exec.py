@@ -15,6 +15,12 @@ ALLOWED_METHODS = {
     "nlargest", "nsmallest", "nunique", "quantile", "reset_index", "round",
     "size", "sort_index", "sort_values", "std", "sum", "tail", "to_frame",
     "value_counts",
+    # Pure, side-effect-free helpers the model commonly needs for rates and
+    # comparisons ("churn rate by contract type").
+    "eq", "ne", "lt", "le", "gt", "ge", "isin", "isna", "notna", "between",
+    "rename", "unstack", "stack", "loc", "assign", "map", "unique",
+    "div", "mul", "add", "sub", "pct_change", "cumsum", "rank", "diff", "clip",
+    "pivot_table", "dt", "year", "month", "quarter", "dayofweek",
 }
 ALLOWED_NAMES = {"df", "result", "True", "False", "None"}
 # agg() dispatches string names to *any* DataFrame/GroupBy method (e.g. "to_csv",
@@ -55,6 +61,15 @@ def _validate_agg_call(node: ast.Call) -> None:
                 and _is_str(value.elts[0]) and _is_str(value.elts[1]) and value.elts[1].value in SAFE_AGG_FUNCS):
             continue
         raise ValueError("agg() only accepts standard aggregation names.")
+
+
+def _validate_pivot_table_call(node: ast.Call) -> None:
+    # aggfunc dispatches string names like agg() does.
+    for kw in node.keywords:
+        if kw.arg == "aggfunc" and not _is_safe_agg_spec(kw.value):
+            raise ValueError("pivot_table() only accepts standard aggregation names.")
+    if len(node.args) > 3:
+        raise ValueError("pivot_table() aggfunc must be passed by keyword.")
 
 
 def is_dataframe_question(question: str) -> bool:
@@ -105,6 +120,8 @@ def _validate_code(code: str) -> None:
                 raise ValueError(f"Unsupported call: {func.attr}")
             if isinstance(func, ast.Attribute) and func.attr == "agg":
                 _validate_agg_call(node)
+            if isinstance(func, ast.Attribute) and func.attr == "pivot_table":
+                _validate_pivot_table_call(node)
         if isinstance(node, ast.keyword) and node.arg is None:
             raise ValueError("Keyword unpacking is not allowed.")
 
