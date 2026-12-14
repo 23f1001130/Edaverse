@@ -23,6 +23,9 @@ export function MarketingFooter() {
     <nav aria-label="Explore edaverse">{featurePages.map(page => <a href={page.path} key={page.path}>{page.label}</a>)}
       <a href="/blog/">Blog</a>
       <a href="https://github.com/23f1001130/Edaverse">Source code &amp; self-hosting</a>
+      <a href="/privacy/">Privacy</a>
+      <a href="/terms/">Terms</a>
+      <a href="#cookie-settings" data-cookie-settings="">Cookie settings</a>
     </nav>
   </footer>
 }

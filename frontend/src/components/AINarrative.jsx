@@ -5,6 +5,7 @@ import './AINarrative.css'
 const BASE = import.meta.env.VITE_API_URL || ''
 
 const PROVIDERS = [
+  { id:'hosted', name:'edaverse AI', needsKey:false, hint:'Free · no key needed', models:[] },
   { id:'local', name:'Local (Ollama)', needsKey:false, hint:'Private — runs on your machine',
     models:['llama3.2:3b','llama3.2:1b','llama3.1:8b','llama3.3:70b','mistral:7b','gemma2:9b','qwen2.5:7b','deepseek-r1:7b','phi4:14b'] },
   { id:'groq', name:'Groq', needsKey:true, hint:'Fast & free tier · your key',
@@ -22,6 +23,16 @@ function saveKey(provider, key) {
   try { key ? localStorage.setItem(`edaverse_key_${provider}`, key) : localStorage.removeItem(`edaverse_key_${provider}`) } catch {}
 }
 
+// Ollama runs on the visitor's own machine, so it can only work when the API
+// itself is local (self-hosting) or when the server can actually reach it.
+const IS_LOCAL_HOST = typeof window !== 'undefined' && ['localhost', '127.0.0.1', '[::1]'].includes(window.location.hostname)
+
+function defaultProvider(status) {
+  if (status?.hosted?.available) return 'hosted'
+  if (status?.running || IS_LOCAL_HOST) return 'local'
+  return 'groq'
+}
+
 function humanizeFetchError(err) {
   const s = (err?.message || '').toLowerCase()
   if (s.includes('failed to fetch') || s.includes('networkerror') || s.includes('network request failed'))
@@ -33,7 +44,7 @@ function humanizeFetchError(err) {
 
 export default function AINarrative({ datasetId, filename, schema = [], onClose }) {
   const [status, setStatus] = useState(null)
-  const [provider, setProv] = useState('local')
+  const [provider, setProv] = useState(null)
   const [prevProvider, setPrevProvider] = useState(null)
   const [apiKey, setApiKey] = useState('')
   const [selectedModel, setSelectedModel] = useState('')
@@ -52,8 +63,13 @@ export default function AINarrative({ datasetId, filename, schema = [], onClose 
   useEffect(() => {
     apiFetch(`${BASE}/api/ai/status`).then(r=>r.json()).then(s => {
       setStatus(s); if (s.active_model) setOllamaModel(s.active_model)
-    }).catch(()=>setStatus({running:false}))
+      setProv(p => p || defaultProvider(s))
+    }).catch(()=>{ setStatus({running:false}); setProv(p => p || defaultProvider(null)) })
   }, [])
+
+  function refreshHosted() {
+    apiFetch(`${BASE}/api/ai/status`).then(r=>r.json()).then(s => setStatus(prev => ({ ...prev, hosted: s.hosted }))).catch(()=>{})
+  }
 
   useEffect(() => { setApiKey(loadKey(provider)) }, [provider])
 
@@ -62,8 +78,17 @@ export default function AINarrative({ datasetId, filename, schema = [], onClose 
     setSelectedModel(p?.models?.[0] || '')
   }, [provider])
 
-  const cfg = PROVIDERS.find(p=>p.id===provider)
-  const ready = provider==='local' ? status?.running : !!apiKey
+  const hosted = status?.hosted
+  const visibleProviders = PROVIDERS.filter(p =>
+    p.id === 'hosted' ? !!hosted?.available
+      : p.id === 'local' ? (status?.running || IS_LOCAL_HOST)
+        : true)
+  const cfg = PROVIDERS.find(p=>p.id===provider) || PROVIDERS.find(p=>p.id==='groq')
+  const ready = provider==='hosted' ? (hosted?.available && hosted.remaining > 0)
+    : provider==='local' ? status?.running : !!apiKey
+  const hint = provider==='hosted' && hosted?.available
+    ? `Free · ${hosted.remaining} of ${hosted.daily_limit} requests left today · dataset summary is sent to ${hosted.model}`
+    : cfg.hint
   const canAsk = !!datasetId && !chatting
   const numericCol = schema.find(c => ['integer', 'float'].includes(c.type))
   const categoricalCol = schema.find(c => ['categorical', 'text', 'boolean'].includes(c.type))
@@ -86,6 +111,7 @@ export default function AINarrative({ datasetId, filename, schema = [], onClose 
   }
 
   function aiBody(extra={}) {
+    if (provider === 'hosted') return { provider, model: null, api_key: null, ...extra }
     return {
       provider,
       model: provider==='local' ? (selectedModel || ollamaModel) : (selectedModel||null),
@@ -104,7 +130,7 @@ export default function AINarrative({ datasetId, filename, schema = [], onClose 
     if (!ready) return
     setInsightLoading(true); setInsight(null)
     try {
-      const r = await fetch(`${BASE}/api/datasets/${datasetId}/insight`, {
+      const r = await apiFetch(`${BASE}/api/datasets/${datasetId}/insight`, {
         method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(aiBody())
       })
       const text = await r.text()
@@ -113,7 +139,7 @@ export default function AINarrative({ datasetId, filename, schema = [], onClose 
       catch { d = { error: r.status===503 ? 'Ollama is not running — start it or pick a cloud provider.' : `Server error (${r.status}). Check backend logs.` } }
       setInsight(d.insight ? d : { error: d.detail || d.error || 'Failed to generate insight' })
     } catch(e){ setInsight({ error: humanizeFetchError(e) }) }
-    finally { setInsightLoading(false) }
+    finally { setInsightLoading(false); if (provider === 'hosted') refreshHosted() }
   }
 
   async function send(text) {
@@ -141,7 +167,7 @@ export default function AINarrative({ datasetId, filename, schema = [], onClose 
     if (reqProvider !== prevProvider) setPrevProvider(reqProvider)
 
     try {
-      const r = await fetch(`${BASE}/api/datasets/${datasetId}/chat`, {
+      const r = await apiFetch(`${BASE}/api/datasets/${datasetId}/chat`, {
         method:'POST', headers:{'Content-Type':'application/json'},
         body: JSON.stringify(aiBody({
           messages: hist.map(m=>({role:m.role,content:m.content})),
@@ -175,7 +201,7 @@ export default function AINarrative({ datasetId, filename, schema = [], onClose 
       if (!errored) writeTo([...hist,{role:'assistant',content:acc}])
     } catch(e) {
       writeTo([...hist,{role:'assistant',content:humanizeFetchError(e),error:true}])
-    } finally { setChatting(false) }
+    } finally { setChatting(false); if (reqProvider === 'hosted') refreshHosted() }
   }
 
   return (
@@ -188,9 +214,9 @@ export default function AINarrative({ datasetId, filename, schema = [], onClose 
         </div>
 
         {/* Provider picker */}
-        <div className="nar-providers">
+        <div className="nar-providers" hidden={!provider}>
           <div className="nar-prov-row">
-            {PROVIDERS.map(p => (
+            {visibleProviders.map(p => (
               <button key={p.id}
                 className={`nar-prov ${provider===p.id?'active':''}`}
                 onClick={()=>switchProvider(p.id)}>
@@ -201,7 +227,7 @@ export default function AINarrative({ datasetId, filename, schema = [], onClose 
               </button>
             ))}
           </div>
-          <div className="nar-prov-hint">{cfg.hint}</div>
+          <div className="nar-prov-hint">{hint}</div>
 
           {cfg.needsKey && (
             <div className="nar-key-row">
@@ -230,7 +256,7 @@ export default function AINarrative({ datasetId, filename, schema = [], onClose 
                 )}
               </div>
               <span className="nar-key-note nar-key-warn">
-                Stored in your browser only. Never saved on our servers.
+                Kept in this browser only. Sent through our server to {cfg.name} with each request, never stored.
               </span>
             </div>
           )}
@@ -247,6 +273,12 @@ export default function AINarrative({ datasetId, filename, schema = [], onClose 
                 <input className="nar-model-custom" placeholder="e.g. llama3.2:3b"
                   value={selectedModel} onChange={e => setSelectedModel(e.target.value)} />
               )}
+            </div>
+          )}
+
+          {provider==='hosted' && hosted?.available && hosted.remaining === 0 && (
+            <div className="nar-key-note" style={{marginTop:8,color:'var(--amber)'}}>
+              You've used today's free requests. They reset at midnight UTC, or pick Groq (free tier) and add your own key.
             </div>
           )}
 

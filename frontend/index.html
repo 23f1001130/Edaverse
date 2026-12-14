@@ -2,14 +2,6 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <!-- Google Analytics (GA4) -->
-    <script async src="https://www.googletagmanager.com/gtag/js?id=G-GB3HY7KVJS"></script>
-    <script>
-      window.dataLayer = window.dataLayer || [];
-      function gtag(){dataLayer.push(arguments);}
-      gtag('js', new Date());
-      gtag('config', 'G-GB3HY7KVJS');
-    </script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <script>try{document.documentElement.dataset.theme=localStorage.getItem('edaverse_theme')==='light'?'light':'dark'}catch{document.documentElement.dataset.theme='dark'}</script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -26,5 +18,59 @@
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.jsx"></script>
+    <!-- Google Analytics (GA4) loads only after the visitor accepts analytics cookies. -->
+    <script>
+      (function () {
+        var GA_ID = 'G-GB3HY7KVJS', KEY = 'edaverse_cookie_consent', loaded = false;
+        function read() { try { return localStorage.getItem(KEY) } catch (e) { return null } }
+        function write(v) { try { localStorage.setItem(KEY, v) } catch (e) {} }
+        function loadAnalytics() {
+          if (loaded) return; loaded = true;
+          window.dataLayer = window.dataLayer || [];
+          window.gtag = function () { dataLayer.push(arguments) };
+          gtag('js', new Date()); gtag('config', GA_ID);
+          var s = document.createElement('script'); s.async = true;
+          s.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA_ID;
+          document.head.appendChild(s);
+        }
+        function clearAnalyticsCookies() {
+          document.cookie.split(';').forEach(function (c) {
+            var name = c.split('=')[0].trim();
+            if (/^_ga/.test(name)) {
+              ['', '; domain=' + location.hostname, '; domain=.' + location.hostname.replace(/^www\./, '')].forEach(function (d) {
+                document.cookie = name + '=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/' + d;
+              });
+            }
+          });
+        }
+        function close(banner) { if (banner && banner.parentNode) banner.parentNode.removeChild(banner) }
+        function showBanner() {
+          if (document.getElementById('cookie-banner')) return;
+          var b = document.createElement('div');
+          b.id = 'cookie-banner'; b.className = 'cookie-banner';
+          b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'Cookie consent');
+          b.innerHTML = '<p>We use Google Analytics cookies to learn which features people use. They are optional. <a href="/privacy/">Privacy policy</a></p>' +
+            '<div class="cookie-actions"><button type="button" data-choice="denied">Decline</button><button type="button" class="cookie-accept" data-choice="granted">Accept</button></div>';
+          b.addEventListener('click', function (e) {
+            var choice = e.target.getAttribute && e.target.getAttribute('data-choice');
+            if (!choice) return;
+            var previous = read(); write(choice); close(b);
+            if (choice === 'granted') loadAnalytics();
+            else { clearAnalyticsCookies(); if (previous === 'granted') location.reload(); }
+          });
+          document.body.appendChild(b);
+        }
+        document.addEventListener('click', function (e) {
+          var link = e.target.closest && e.target.closest('[data-cookie-settings]');
+          if (link) { e.preventDefault(); showBanner(); }
+        });
+        if (read() === 'granted') loadAnalytics();
+        else clearAnalyticsCookies();
+        if (!read()) {
+          if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', showBanner);
+          else showBanner();
+        }
+      })();
+    </script>
   </body>
 </html>

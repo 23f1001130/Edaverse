@@ -3,13 +3,15 @@ import { renderToString } from 'react-dom/server'
 import Landing from './pages/Landing.jsx'
 import FeaturePage from './pages/FeaturePage.jsx'
 import BlogPost, { BlogIndex } from './pages/BlogPost.jsx'
-import { home, featurePages, blogPosts, blogIndex, SITE_URL } from './seo/pages.js'
+import LegalPage from './pages/LegalPage.jsx'
+import { home, featurePages, blogPosts, blogIndex, legalPages, SITE_URL } from './seo/pages.js'
 
-export const pages = [home, ...featurePages, blogIndex, ...blogPosts]
+export const pages = [home, ...featurePages, blogIndex, ...blogPosts, ...legalPages]
 
 export function renderPage(page) {
   if (page.path === '/') return renderToString(<React.Suspense fallback={null}><Landing /></React.Suspense>)
   if (page.path === '/blog/') return renderToString(<BlogIndex />)
+  if (legalPages.includes(page)) return renderToString(<LegalPage page={page} />)
   if (page.body) return renderToString(<BlogPost page={page} />)
   return renderToString(<FeaturePage page={page} />)
 }

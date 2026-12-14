@@ -5,7 +5,8 @@ import * as Sentry from '@sentry/react'
 import App from './App.jsx'
 import FeaturePage from './pages/FeaturePage.jsx'
 import BlogPost, { BlogIndex } from './pages/BlogPost.jsx'
-import { findPage } from './seo/pages.js'
+import LegalPage from './pages/LegalPage.jsx'
+import { findPage, legalPages } from './seo/pages.js'
 import './index.css'
 
 const PUBLISHABLE_KEY = import.meta.env.VITE_CLERK_PUBLISHABLE_KEY
@@ -30,7 +31,7 @@ const interactiveEntry = query.has('start') || query.has('demo')
 // Public guides are independent of authentication. Without a configured auth key,
 // retain the generated HTML so marketing content remains available.
 if (isFeaturePage) {
-  const PageComponent = page.path === '/blog/' ? BlogIndex : page.body ? BlogPost : FeaturePage
+  const PageComponent = page.path === '/blog/' ? BlogIndex : legalPages.includes(page) ? LegalPage : page.body ? BlogPost : FeaturePage
   const content = <React.StrictMode><PageComponent page={page} /></React.StrictMode>
   if (root.dataset.prerendered) ReactDOM.hydrateRoot(root, content)
   else ReactDOM.createRoot(root).render(content)

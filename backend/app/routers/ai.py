@@ -13,6 +13,7 @@ from app.services.eda import _load_df as _load_eda_df
 from app.services.ai_dataframe_exec import execute_pandas_code, is_dataframe_question
 from app.services.limiter import limiter
 from app.services.auth import get_request_user_id
+from app.services.hosted_ai import HOSTED, hosted_status, consume_hosted_call, resolve_provider
 
 router = APIRouter()
 
@@ -442,7 +443,12 @@ Rules:
 @router.get("/ai/status")
 @limiter.limit("30/minute")
 async def ollama_status(request: Request):
-    return await get_ollama_status()
+    status = await get_ollama_status()
+    return {**status, "hosted": hosted_status(request)}
+
+
+def _error_label(provider: str) -> str:
+    return "edaverse AI" if provider == HOSTED else provider
 
 
 @router.post("/datasets/{dataset_id}/insight")
@@ -457,7 +463,8 @@ async def generate_dataset_insight(request: Request, dataset_id: str, req: Insig
     if req.provider == "local":
         status = await get_ollama_status()
         local_model = status.get("active_model")
-    model = _provider_model(req.provider, req.model, local_model)
+    provider, hosted_model, api_key = resolve_provider(req.provider, req.model, req.api_key)
+    model = hosted_model if req.provider == HOSTED else _provider_model(req.provider, req.model, local_model)
     data_hash = _data_hash(dataset)
 
     cached = get_cached_insight(dataset, req.provider, model, data_hash)
@@ -484,14 +491,16 @@ async def generate_dataset_insight(request: Request, dataset_id: str, req: Insig
         {"role": "system", "content": system},
         {"role": "user", "content": "Write a concise 3-paragraph data quality and insight report. Cover what the dataset contains, quality issues, and key recommendations."},
     ]
+    if req.provider == HOSTED:
+        consume_hosted_call(request)
     try:
         out = ""
-        async for tok in stream_ai(messages, req.provider, model, req.api_key):
+        async for tok in stream_ai(messages, provider, model, api_key):
             out += tok
         save_insight(dataset_id, out, model, req.provider, data_hash)
         return {"insight": out, "model": model}
     except Exception as e:
-        raise HTTPException(status_code=502, detail=humanize_error(e, req.provider))
+        raise HTTPException(status_code=502, detail=humanize_error(e, _error_label(req.provider)))
 
 
 @router.post("/datasets/{dataset_id}/chat")
@@ -528,13 +537,16 @@ async def chat_with_dataset(request: Request, dataset_id: str, req: ChatRequest)
         messages.append({"role": "system", "content": system})
     messages += [{"role": m.role, "content": m.content} for m in req.messages]
 
-    model = req.model
-    if req.provider == "local" and not model:
-        status = await get_ollama_status()
-        model = status.get("active_model")
-    model = _provider_model(req.provider, model)
+    provider, model, api_key = resolve_provider(req.provider, req.model, req.api_key)
+    if req.provider == HOSTED:
+        consume_hosted_call(request)
+    else:
+        if req.provider == "local" and not model:
+            status = await get_ollama_status()
+            model = status.get("active_model")
+        model = _provider_model(req.provider, model)
 
-    dataframe_answer = await _dataframe_tool_answer(dataset, latest_user, req.provider, model, req.api_key)
+    dataframe_answer = await _dataframe_tool_answer(dataset, latest_user, provider, model, api_key)
     if dataframe_answer:
         async def dataframe_stream():
             yield f"data: {json.dumps({'token': dataframe_answer, 'source': 'dataframe_tool'})}\n\n"
@@ -543,10 +555,10 @@ async def chat_with_dataset(request: Request, dataset_id: str, req: ChatRequest)
 
     async def token_stream():
         try:
-            async for token in stream_ai(messages, req.provider, model, req.api_key):
+            async for token in stream_ai(messages, provider, model, api_key):
                 yield f"data: {json.dumps({'token': token})}\n\n"
         except Exception as e:
-            msg = humanize_error(e, req.provider)
+            msg = humanize_error(e, _error_label(req.provider))
             yield f"data: {json.dumps({'error': msg})}\n\n"
         yield "data: [DONE]\n\n"
 

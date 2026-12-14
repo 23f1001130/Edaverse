@@ -113,6 +113,44 @@ export const blogPosts = [
   },
 ]
 
+export const LEGAL_UPDATED = '2026-12-15'
+
+export const legalPages = [
+  {
+    path: '/privacy/', label: 'Privacy policy',
+    title: 'Privacy Policy | edaverse',
+    description: 'How edaverse handles the files you upload, your account, AI requests, analytics cookies, and how to delete your data.',
+    heading: 'Privacy policy',
+    intro: 'edaverse is a tool for exploring CSV and Excel files. This page explains what happens to the data you give it, in plain language.',
+    sections: [
+      ['What we collect', 'The files you upload and the results we compute from them (column profiles, charts, cleaning and feature steps, exports). If you sign in, the account details provided by our sign-in service, Clerk: an account ID, your email address and, if you choose Google or GitHub sign-in, your name and profile picture. Basic technical data needed to run the service, such as your IP address for rate limiting and error reports. If you accept analytics cookies, anonymous usage statistics collected by Google Analytics.'],
+      ['How your uploaded files are processed', 'Analysis runs on our servers, not only in your browser. Uploaded files and derived results are stored on Microsoft Azure, in MongoDB, and in Cloudflare R2 object storage. Files are used only to provide the analysis you request. We do not sell your data, use it for advertising, or use it to train AI models.'],
+      ['How long we keep it', 'Files uploaded without signing in are deleted automatically 48 hours after upload. Files uploaded while signed in are kept in your history until you delete them. Deleting a dataset from History removes the file and its derived results. Backups and logs may keep fragments for a short time before they are overwritten.'],
+      ['AI features', 'AI features are optional and only run when you use them. When you do, a summary of your dataset (column names, types, statistics, and a few sample rows) and your question are sent to the AI provider you choose. With edaverse AI, that provider is chosen by us (currently Groq) and we pay for the request. If you use your own Groq, OpenAI or Anthropic key, the key is kept in your browser and sent through our server to that provider with each request; it is not stored on our servers. Each provider handles the request under its own privacy policy. Do not use AI features on data you are not allowed to share with these providers.'],
+      ['Cookies and analytics', 'We use Google Analytics only if you accept analytics cookies in the banner shown on your first visit. If you decline, the analytics script is never loaded. You can change your choice at any time with the Cookie settings link at the bottom of every page. Sign-in uses cookies set by Clerk, which are necessary for your account to work. Your theme and AI key preferences are saved in your browser\u2019s local storage.'],
+      ['Service providers', 'We rely on these providers to run edaverse: Microsoft Azure (application hosting), Cloudflare (website hosting and file storage), MongoDB (database), Clerk (sign-in), Sentry (error reports, configured not to send personal data), Google Analytics (only with your consent), and Groq, OpenAI or Anthropic (only when you use AI features).'],
+      ['Sensitive data', 'Please do not upload passwords, payment card data, health records, government ID numbers or other sensitive personal information. edaverse is built for analysis, not as a secure vault. If you need full control over your data, edaverse is open source and can be self-hosted.'],
+      ['Your rights and contact', 'You can delete your datasets at any time from History. To ask what data we hold about you, to delete your account, or to raise any privacy question, open an issue on our GitHub repository (github.com/23f1001130/Edaverse) and we will reply there or privately. We will update this page when our practices change and change the date below.'],
+    ],
+  },
+  {
+    path: '/terms/', label: 'Terms of use',
+    title: 'Terms of Use | edaverse',
+    description: 'The terms for using edaverse: acceptable use, your data, AI output, availability, and limits of liability.',
+    heading: 'Terms of use',
+    intro: 'By using edaverse you agree to these terms. They are short on purpose. Please also read the privacy policy.',
+    sections: [
+      ['The service', 'edaverse is a free tool for profiling, cleaning and exploring CSV and Excel data. Features may change, and free limits (such as file size and daily AI requests) may be adjusted to keep the service running for everyone.'],
+      ['Your data stays yours', 'You keep all rights to the files you upload and the results you export. You give us only the permission needed to store and process them to provide the service, as described in the privacy policy. You must have the right to upload the data you use.'],
+      ['Acceptable use', 'Do not upload data you are not allowed to share, sensitive personal information about others, or malicious files. Do not attempt to access other people\u2019s data, overload or disrupt the service, bypass rate limits or usage quotas, or use the service for anything unlawful. We may remove content or block access to protect the service and its users.'],
+      ['Check the results', 'Automated profiling, cleaning suggestions and AI-generated text can be wrong or incomplete. Review results before relying on them, keep your original files, and do not use edaverse as the only basis for important financial, medical, legal or safety decisions.'],
+      ['Availability and liability', 'edaverse is provided as is, without warranties of any kind. We do our best to keep it available and your data safe, but we cannot guarantee uninterrupted service or that data will never be lost. To the extent the law allows, we are not liable for indirect or consequential losses arising from your use of the service.'],
+      ['Open source', 'The edaverse source code is published on GitHub under its own license, which governs your use of the code when you self-host it. These terms apply to the hosted service at edaverse.app.'],
+      ['Changes and contact', 'We may update these terms and will change the date below when we do. Continued use after an update means you accept the new terms. Questions can be raised as an issue on our GitHub repository.'],
+    ],
+  },
+]
+
 export const homeFaqs = [
   ['What is exploratory data analysis (EDA)?', 'EDA is the first investigation of a dataset: checking its structure, missing values, distributions, and relationships. It helps you decide which questions to ask and which preparation steps to take before deeper analysis.'],
   ['What can I do with edaverse?', 'Upload CSV or Excel data, inspect column profiles and visualizations, review cleaning suggestions, engineer features, and export a cleaned file, notebook, or report.'],
@@ -134,4 +172,5 @@ export function findPage(path) {
   if (normalized === '/') return home
   if (normalized === '/blog/') return blogIndex
   return featurePages.find(page => page.path === normalized) || blogPosts.find(page => page.path === normalized)
+    || legalPages.find(page => page.path === normalized)
 }

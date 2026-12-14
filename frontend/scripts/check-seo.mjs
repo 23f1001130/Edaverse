@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { JSDOM } from 'jsdom'
-import { home, featurePages, blogPosts, blogIndex, SITE_URL } from '../src/seo/pages.js'
+import { home, featurePages, blogPosts, blogIndex, legalPages, SITE_URL } from '../src/seo/pages.js'
 
-const pages = [home, ...featurePages, blogIndex, ...blogPosts]
+const pages = [home, ...featurePages, blogIndex, ...blogPosts, ...legalPages]
 const titles = new Set()
 const descriptions = new Set()
 const sitemap = await readFile(new URL('../dist/sitemap.xml', import.meta.url), 'utf8')
@@ -20,7 +20,7 @@ for (const page of pages) {
   assert(!descriptions.has(description), 'Duplicate description')
   descriptions.add(description)
   assert.equal(document.querySelectorAll('h1').length, 1)
-  const minContent = page.body ? 1200 : 300
+  const minContent = page.body || legalPages.includes(page) ? 1200 : 300
   assert(document.querySelector('main').textContent.length > minContent, 'Missing static page content')
   assert.equal(document.querySelectorAll('link[rel="canonical"]').length, 1)
   const canonical = `${SITE_URL}${page.path}`

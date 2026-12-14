@@ -161,3 +161,25 @@ input { font-family: inherit; }
   color: var(--text-secondary);
   background: var(--bg-base);
 }
+
+/* Cookie consent banner (built by the inline script in index.html) */
+.cookie-banner {
+  position: fixed; left: 16px; bottom: 16px; z-index: 1000;
+  max-width: 380px; padding: 14px 16px;
+  background: var(--bg-card); color: var(--text-secondary);
+  border: 1px solid var(--border-strong); border-radius: var(--radius-lg);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  font: 13px/1.5 var(--font-sans);
+}
+.cookie-banner p { margin: 0 0 12px; }
+.cookie-banner a { color: var(--accent-light); }
+.cookie-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.cookie-actions button {
+  min-height: 34px; padding: 0 14px; border-radius: var(--radius-sm); cursor: pointer;
+  border: 1px solid var(--border-strong); background: transparent; color: var(--text-primary);
+  font: 600 13px var(--font-sans);
+}
+.cookie-actions button:hover { background: var(--bg-card-hover); }
+.cookie-actions .cookie-accept { background: var(--accent); border-color: var(--accent); color: #fff; }
+.cookie-actions .cookie-accept:hover { background: var(--accent-hover); }
+@media (max-width: 480px) { .cookie-banner { left: 12px; right: 12px; max-width: none; } }
