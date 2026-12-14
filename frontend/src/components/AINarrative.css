@@ -107,3 +107,14 @@
   width: 6px; height: 6px; border-radius: 50%;
   background: var(--green);
 }
+
+/* Formatted AI answers (SimpleMarkdown) */
+.nar-msg.assistant:not(.error) { white-space: normal; }
+.nar-msg .md p, .nar-insight .md p { margin: 0 0 8px; }
+.nar-msg .md p:last-child, .nar-msg .md ul:last-child, .nar-msg .md ol:last-child { margin-bottom: 0; }
+.md ul, .md ol { margin: 0 0 8px; padding-left: 20px; }
+.md li { margin: 2px 0; }
+.md strong, .md .md-h { color: var(--text-primary); font-weight: 600; }
+.md code { font-family: var(--font-mono, 'JetBrains Mono', monospace); font-size: 0.9em; padding: 1px 5px; border-radius: 4px; background: var(--surface-tint); }
+.nar-insight .md li { font-size: 14px; line-height: 1.7; color: var(--text-secondary); }
+.nar-msg .md + .nar-cursor { display: inline; }

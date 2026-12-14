@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import { apiFetch } from '../services/api.js'
+import SimpleMarkdown from './SimpleMarkdown.jsx'
 import './AINarrative.css'
 
 const BASE = import.meta.env.VITE_API_URL || ''
@@ -308,7 +309,7 @@ export default function AINarrative({ datasetId, filename, schema = [], onClose 
           {insight?.insight && (
             <div className="nar-insight">
               <div className="nar-model">via {insight.model}</div>
-              {insight.insight.split('\n').filter(Boolean).map((p,i)=><p key={i}>{p}</p>)}
+              <SimpleMarkdown text={insight.insight} />
             </div>
           )}
 
@@ -332,7 +333,7 @@ export default function AINarrative({ datasetId, filename, schema = [], onClose 
               </div>
               {chat.map((m,i)=>(
                 <div key={i} className={`nar-msg ${m.role}${m.error?' error':''}`}>
-                  {m.content}{m.streaming && <span className="nar-cursor">▋</span>}
+                  {m.role === 'assistant' && !m.error ? <SimpleMarkdown text={m.content} /> : m.content}{m.streaming && <span className="nar-cursor">▋</span>}
                 </div>
               ))}
             </div>
