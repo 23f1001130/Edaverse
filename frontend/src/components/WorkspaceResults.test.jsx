@@ -95,10 +95,10 @@ describe('Analysis navigation', () => {
   it('can hide and reopen columns without losing the search', async () => {
     render(<WorkspaceResults data={data} />)
     await userEvent.type(screen.getByRole('searchbox'), 'age')
-    await userEvent.click(screen.getByRole('button', { name: 'Hide columns' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Close column sidebar' }))
     expect(screen.queryByRole('complementary', { name: 'Dataset columns' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Show columns' })).toHaveAttribute('aria-expanded', 'false')
-    await userEvent.click(screen.getByRole('button', { name: 'Show columns' }))
+    expect(screen.getByRole('button', { name: 'Open column sidebar' })).toHaveAttribute('aria-expanded', 'false')
+    await userEvent.click(screen.getByRole('button', { name: 'Open column sidebar' }))
     expect(screen.getByRole('searchbox')).toHaveValue('age')
   })
 

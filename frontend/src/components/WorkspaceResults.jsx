@@ -243,6 +243,21 @@ export default function WorkspaceResults({ data: initialData, onReparse, reparsi
       <ToastContainer />
       <div className="wr-topbar" data-tour="topbar">
         <div className="wr-breadcrumb">
+          <button
+            className={`wr-sidebar-toggle${columnsOpen ? ' is-open' : ''}`}
+            type="button"
+            onClick={() => setColumnsOpen(open => !open)}
+            aria-expanded={columnsOpen}
+            aria-controls="workspace-columns"
+            aria-label={columnsOpen ? 'Close column sidebar' : 'Open column sidebar'}
+            title={columnsOpen ? 'Close sidebar' : 'Open sidebar'}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="2"/>
+              <path d="M9 3v18"/>
+              {columnsOpen ? <path d="m16 15-3-3 3-3"/> : <path d="m14 9 3 3-3 3"/>}
+            </svg>
+          </button>
           <span className="wr-bc-workspace" onClick={onReset} style={{cursor:'pointer'}}>My Workspace</span>
           <span className="wr-bc-sep">/</span>
           <span className="wr-bc-file">{data.filename}</span>
@@ -286,9 +301,6 @@ export default function WorkspaceResults({ data: initialData, onReparse, reparsi
         </div>
         <div className="wr-actions" data-tour="actions">
           {themeControl}
-          <button className="wr-export-btn" type="button" onClick={() => setColumnsOpen(open => !open)} aria-expanded={columnsOpen} aria-controls="workspace-columns">
-            {columnsOpen ? 'Hide columns' : 'Show columns'}
-          </button>
           <button className="wr-narrative-btn" data-tour="ai-btn" onClick={() => setNarrativeOpen(true)} title="AI Narrative">
             <svg className="wr-btn-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
               <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"/>
