@@ -238,6 +238,16 @@
 .clean-severity.danger { color: var(--red); background: var(--red-bg); }
 .clean-severity.warning { color: var(--amber); background: var(--amber-bg); }
 .clean-severity.info { color: var(--accent-light); background: var(--accent-glow); }
+.clean-review {
+  flex-shrink: 0;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  color: var(--text-secondary);
+  font-size: 10px;
+  font-weight: 800;
+  text-transform: uppercase;
+}
 .clean-column {
   max-width: 240px;
   overflow: hidden;

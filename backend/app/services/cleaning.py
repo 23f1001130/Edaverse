@@ -1,5 +1,6 @@
 import math
 import logging
+import re
 from pathlib import Path
 import pandas as pd
 import numpy as np
@@ -96,6 +97,194 @@ def _save_df(dataset_id: str, df: pd.DataFrame) -> None:
         path = DATA_DIR / f"{dataset_id}.csv"
         df.to_csv(path, index=False)
         upload_dataset_artifact(dataset_id, path)
+
+
+
+# ---------------------------------------------------------------------------
+# Universal checks: problems that are wrong on any dataset, no history needed.
+# Each returns a suggestion dict or None. Fixes that need the user's judgment
+# carry "preselected": False so the report suggests them without ticking them.
+# ---------------------------------------------------------------------------
+
+_NUMBER_JUNK = re.compile(r"[\s,$€£₹¥]")
+_ID_NAME = re.compile(r"(^|[_\s-])(id|uuid|guid)$|^(id|uuid|guid)([_\s-]|$)", re.IGNORECASE)
+_CODE_NAME = re.compile(r"(zip|postal|postcode|phone|mobile|pin|code|sku|account|iban)", re.IGNORECASE)
+_TIME_TAIL = re.compile(r"([ T]n:n(:n)?([.,]n)?\s*(a)?\s*(Z|[+-]n(:?n)?)?)$")
+
+
+def _text_values(series: pd.Series) -> pd.Series:
+    """Non-null string values, without string-encoded nulls."""
+    values = series.dropna()
+    values = values[values.map(lambda v: isinstance(v, str))]
+    return values[~values.str.strip().str.lower().isin(STRING_NULLS)]
+
+
+def _to_number(values: pd.Series) -> pd.Series:
+    """'$1,200' -> 1200, '12%' -> 12, '(300)' -> -300; anything else -> NaN."""
+    cleaned = values.str.replace(_NUMBER_JUNK, "", regex=True).str.rstrip("%")
+    negative = cleaned.str.match(r"^\(.*\)$")          # accounting style (1,200)
+    numbers = pd.to_numeric(cleaned.str.strip("()"), errors="coerce")
+    return numbers.where(~negative, -numbers)
+
+
+def check_numbers_as_text(df: pd.DataFrame, col: str, ctype: str) -> dict | None:
+    if ctype not in ("text", "categorical") or df[col].dtype != object or _CODE_NAME.search(col):
+        return None
+    values = _text_values(df[col])
+    if len(values) < 5:
+        return None
+    stripped = values.str.strip()
+    # Leading zeros ("00501") mean a code, not a quantity: converting would lose them.
+    if stripped.str.match(r"^0\d").any():
+        return None
+    numbers = _to_number(values)
+    parsed = int(numbers.notna().sum())
+    if parsed / len(values) < 0.9:
+        return None
+    bad = len(values) - parsed
+    formatted = stripped[numbers.notna() & stripped.str.contains(r"[^\d.\-]")]
+    examples = ", ".join(repr(v) for v in (formatted if len(formatted) else stripped).drop_duplicates().head(3))
+    detail = f"Values like {examples} are numbers stored as text, so they can't be summed or charted."
+    if bad:
+        detail += f" {bad} value{'s' if bad != 1 else ''} that aren't numbers will become empty."
+    return {
+        "id": f"convert_numeric::{col}",
+        "column": col,
+        "issue": "Numbers stored as text",
+        "action": "convert_numeric",
+        "label": f'Convert "{col}" to numbers',
+        "detail": detail,
+        "severity": "medium",
+        "preselected": bad == 0,
+    }
+
+
+def _date_shape(value: str) -> str:
+    """'2024-01-05' -> 'Y-n-n', '5 Jan 2024 10:30' -> 'n a Y'."""
+    shape = re.sub(r"\d+", lambda m: "Y" if len(m.group()) == 4 else "n", value.strip())
+    shape = re.sub(r"[A-Za-z]+", lambda m: m.group() if m.group() in ("Y", "T", "Z") else "a", shape)
+    shape = re.sub(r"\s+", " ", shape)
+    return _TIME_TAIL.sub("", shape).strip() or shape
+
+
+def _day_first(values: pd.Series) -> bool | None:
+    """For n/n/Y dates: True if only day-first reading works, False if only month-first, None if unknown."""
+    parts = values.str.extract(r"^\s*(\d{1,2})[/.-](\d{1,2})[/.-]\d{4}")
+    parts = parts.dropna().astype(int)
+    if parts.empty:
+        return None
+    first_over, second_over = (parts[0] > 12).any(), (parts[1] > 12).any()
+    if first_over and not second_over:
+        return True
+    if second_over and not first_over:
+        return False
+    return None
+
+
+def check_mixed_dates(df: pd.DataFrame, col: str, ctype: str) -> dict | None:
+    if ctype != "datetime" or df[col].dtype != object:
+        return None
+    values = _text_values(df[col])
+    if len(values) < 5:
+        return None
+    shapes = values.map(_date_shape)
+    counts = shapes.value_counts()
+    # A shape must cover at least 2 values (or 1%) to count; one-off typos are noise.
+    real = counts[counts >= max(2, math.ceil(len(values) * 0.01))]
+    if len(real) < 2:
+        return None
+    examples = ", ".join(repr(values[shapes == shape].iloc[0].strip()) for shape in real.index[:3])
+    day_first = _day_first(values)
+    if day_first is None and values.str.match(r"^\s*\d{1,2}[/.-]\d{1,2}[/.-]\d{4}").any():
+        reading = " Dates like 03/04/2024 are read month-first; untick this if your file is day-first."
+    elif day_first:
+        reading = " Slash dates are read day-first, since some have a day above 12."
+    else:
+        reading = ""
+    return {
+        "id": f"standardize_dates::{col}",
+        "column": col,
+        "issue": f"{len(real)} date formats in one column",
+        "action": "standardize_dates",
+        "label": f'Standardize "{col}" to YYYY-MM-DD',
+        "detail": f"Mixes formats such as {examples}, which sorts and groups wrongly.{reading}",
+        "severity": "medium",
+        "preselected": False,
+    }
+
+
+def _category_key(value: str) -> str:
+    return re.sub(r"\s+", " ", value.strip().lower()).rstrip(".")
+
+
+def _variant_groups(values: pd.Series) -> dict[str, str]:
+    """Map each spelling to the group's most common spelling, for groups with more than one."""
+    stripped = values.str.strip()
+    counts = stripped.value_counts()
+    keys = pd.Series(counts.index, index=counts.index).map(_category_key)
+    mapping: dict[str, str] = {}
+    for _, group in keys.groupby(keys):
+        if len(group) < 2:
+            continue
+        canonical = max(group.index, key=lambda v: (counts[v], v))
+        for spelling in group.index:
+            if spelling != canonical:
+                mapping[spelling] = canonical
+    return mapping
+
+
+def check_category_variants(df: pd.DataFrame, col: str, ctype: str) -> dict | None:
+    if ctype not in ("categorical", "text") or df[col].dtype != object:
+        return None
+    values = _text_values(df[col])
+    if len(values) < 5 or values.str.strip().nunique() > 200:
+        return None
+    mapping = _variant_groups(values)
+    if not mapping:
+        return None
+    groups: dict[str, list[str]] = {}
+    for spelling, canonical in mapping.items():
+        groups.setdefault(canonical, []).append(spelling)
+    canonical, spellings = next(iter(sorted(groups.items(), key=lambda kv: -len(kv[1]))))
+    example = ", ".join(repr(v) for v in spellings[:3]) + f" → {canonical!r}"
+    more = len(groups) - 1
+    rows = int(values.str.strip().isin(list(mapping)).sum())
+    return {
+        "id": f"merge_variants::{col}",
+        "column": col,
+        "issue": f"Same value spelled {len(mapping) + len(groups)} ways" if len(groups) == 1
+                 else f"{len(groups)} values spelled several ways",
+        "action": "merge_variants",
+        "label": f'Merge spelling variants in "{col}"',
+        "detail": f"{example}{f' and {more} more' if more else ''}. Affects {rows} row{'s' if rows != 1 else ''}; each group takes its most common spelling.",
+        "severity": "medium",
+        "preselected": True,
+    }
+
+
+def check_duplicate_ids(df: pd.DataFrame, col: str) -> dict | None:
+    if not _ID_NAME.search(str(col).strip()):
+        return None
+    # Rows that are entire duplicates are reported by the duplicate-rows check.
+    unique_rows = df.drop_duplicates()
+    values = unique_rows[col].dropna()
+    if len(values) < 5:
+        return None
+    repeated = values[values.duplicated(keep=False)]
+    if repeated.empty or values.nunique() / len(values) < 0.9:
+        return None
+    extra = int(values.duplicated().sum())
+    examples = ", ".join(repr(v) for v in repeated.drop_duplicates().head(3).tolist())
+    return {
+        "id": f"drop_duplicate_ids::{col}",
+        "column": col,
+        "issue": f"{extra} repeated ID{'s' if extra != 1 else ''}",
+        "action": "drop_duplicate_ids",
+        "label": f'Keep the first row for each "{col}"',
+        "detail": f"IDs like {examples} appear on rows that differ, so one record may have been entered twice. Check before removing.",
+        "severity": "medium",
+        "preselected": False,
+    }
 
 
 def suggest_fixes(df: pd.DataFrame, schema: list, ignored_fix_ids: list | None = None) -> list:
@@ -227,7 +416,22 @@ def suggest_fixes(df: pd.DataFrame, schema: list, ignored_fix_ids: list | None =
                             "severity": "medium",
                         })
 
-    # 6. Duplicate rows
+    # 6. Universal checks
+    for col_info in schema:
+        col = col_info["name"]
+        if col not in df.columns:
+            continue
+        ctype = col_info.get("type")
+        for check in (
+            check_numbers_as_text(df, col, ctype),
+            check_mixed_dates(df, col, ctype),
+            check_category_variants(df, col, ctype),
+            check_duplicate_ids(df, col),
+        ):
+            if check:
+                add_suggestion(check)
+
+    # 7. Duplicate rows
     dup_count = int(df.duplicated().sum())
     if dup_count > 0:
         add_suggestion({
@@ -324,6 +528,54 @@ def apply_fixes(df: pd.DataFrame, fix_ids: list, schema: list) -> tuple[pd.DataF
                 applied.append(fix_id)
             else:
                 log.append(f'Converted 0 string-nulls in "{col}" to missing values')
+
+        elif action == "convert_numeric":
+            values = df[col]
+            is_text = values.map(lambda v: isinstance(v, str))
+            numeric = pd.to_numeric(values.where(~is_text), errors="coerce").astype(float)
+            text = _text_values(values)
+            numeric.loc[text.index] = _to_number(text)
+            lost = int((values.notna() & numeric.isna()).sum())
+            df[col] = numeric
+            log.append(f'Converted "{col}" to numbers' + (f" ({lost} non-numeric values left empty)" if lost else ""))
+            applied.append(fix_id)
+
+        elif action == "standardize_dates":
+            values = df[col]
+            text = values.dropna().astype(str).str.strip()
+            day_first = bool(_day_first(text))
+            parsed = pd.to_datetime(text, errors="coerce", format="mixed", dayfirst=day_first)
+            has_time = bool((parsed.dropna().dt.time != pd.Timestamp(0).time()).any())
+            fmt = "%Y-%m-%d %H:%M:%S" if has_time else "%Y-%m-%d"
+            out = values.astype(object).copy()
+            ok = parsed.notna()
+            out.loc[parsed.index[ok]] = parsed[ok].dt.strftime(fmt)
+            df[col] = out
+            skipped = int((~ok).sum())
+            log.append(f'Standardized {int(ok.sum())} dates in "{col}" to {"YYYY-MM-DD HH:MM:SS" if has_time else "YYYY-MM-DD"}'
+                       + (f" ({skipped} unreadable values kept as they were)" if skipped else ""))
+            if ok.any():
+                applied.append(fix_id)
+
+        elif action == "merge_variants":
+            values = df[col]
+            text = _text_values(values)
+            mapping = _variant_groups(text)
+            if mapping:
+                stripped = values.map(lambda v: v.strip() if isinstance(v, str) else v)
+                changed = int(stripped.isin(list(mapping)).sum())
+                df[col] = stripped.map(lambda v: mapping.get(v, v) if isinstance(v, str) else v).where(values.notna(), values)
+                log.append(f'Merged {len(mapping)} spelling variants in "{col}" ({changed} rows)')
+                applied.append(fix_id)
+
+        elif action == "drop_duplicate_ids":
+            before = len(df)
+            keep = df[col].isna() | ~df[col].duplicated(keep="first")
+            df = df[keep].reset_index(drop=True)
+            removed = before - len(df)
+            log.append(f'Removed {removed} rows with a repeated "{col}" (kept the first of each)')
+            if removed:
+                applied.append(fix_id)
 
         elif action == "cap_outliers":
             numeric = pd.to_numeric(df[col], errors="coerce").replace([np.inf, -np.inf], np.nan)

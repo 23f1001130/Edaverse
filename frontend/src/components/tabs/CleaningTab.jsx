@@ -47,7 +47,8 @@ export default function CleaningTab({ data, onDataUpdate }) {
         const order = { high: 0, medium: 1, low: 2 }
         const s = (d.suggestions || []).sort((a, b) => order[a.severity] - order[b.severity])
         setSuggestions(s)
-        setSelected(new Set(s.map(x => x.id)))
+        // Fixes that need the user's judgment (merging dates, dropping repeated IDs) start unticked.
+        setSelected(new Set(s.filter(x => x.preselected !== false).map(x => x.id)))
         setHasBackup(d.has_backup || false)
         setLoading(false)
       })
@@ -244,6 +245,9 @@ export default function CleaningTab({ data, onDataUpdate }) {
                     <span className="clean-issue-title">{s.issue}</span>
                     <span className={`clean-severity ${sv.className}`}>{sv.singular}</span>
                     {s.column && <span className="clean-column">{s.column}</span>}
+                    {s.preselected === false && (
+                      <span className="clean-review" title="Not ticked by default: check that this fix matches what you expect">Your call</span>
+                    )}
                   </div>
                   <div className="clean-fix-line">
                     <span>Fix</span>{' '}
